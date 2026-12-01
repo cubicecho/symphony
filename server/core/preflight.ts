@@ -1,9 +1,13 @@
 // Runs before anything else at boot, and exits with a sentence when the configuration can't work.
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 
 import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { databaseUrl, dbConnectTimeoutMs, lanAdvertise, POSTGRES_URL, port, subscriptionSettings } from './config.ts';
 
 const MAX_PORT = 65_535;
+/** Present when Symphony 2 kept its data in PGlite here. */
+const LEGACY_PGLITE_MARKER = path.join(process.env.DATA_DIR || 'data', 'pg', 'PG_VERSION');
 
 /**
  * Finds what is wrong with the environment.
@@ -33,9 +37,13 @@ function problems(): string[] {
     found.push(errorMessage(error));
   }
   const url = databaseUrl();
-  const isUsableUrl = url === '' || POSTGRES_URL.test(url);
-  if (isUsableUrl === false) {
-    found.push('DATABASE_URL must be a postgres:// URL, or empty for the built-in database.');
+  const isPostgres = POSTGRES_URL.test(url);
+  if (isPostgres === false) {
+    found.push('DATABASE_URL must be a postgres:// URL. Copy .env.example to .env, then run `npm run db:up`.');
+    const hasPgliteData = existsSync(LEGACY_PGLITE_MARKER);
+    if (hasPgliteData) {
+      found.push('This instance has data from the built-in database of Symphony 2. See "Upgrading" in the README.');
+    }
   }
   return found;
 }

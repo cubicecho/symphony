@@ -27,36 +27,14 @@ export const DISCOVERY_DEFAULTS: Readonly<DiscoverySettings> = Object.freeze({
   lanDiscover: false,
 });
 
-/** Where the server keeps what it writes. */
-export interface StoreSettings {
-  /** Directory holding the built-in database (`pg/`). `DATA_DIR` overrides it. Relative to the working directory. */
-  dataDir: string;
+/** How the server leaves Postgres. Reaching it is the kit's `DATABASE_DEFAULTS`. */
+export interface PoolSettings {
+  /** How long running queries get at shutdown before they are cancelled, in seconds. */
+  closeTimeoutSeconds: number;
 }
 
-export const STORE_DEFAULTS: Readonly<StoreSettings> = Object.freeze({
-  dataDir: 'data',
-});
-
-/** How the server reaches its database (server/db/). */
-export interface DatabaseSettings {
-  /** How long boot waits for Postgres before giving up, in milliseconds. `DB_CONNECT_TIMEOUT_MS` overrides it. */
-  connectTimeoutMs: number;
-  /** The wait before the first retry, in milliseconds. */
-  firstRetryDelayMs: number;
-  /** The longest wait between two retries, in milliseconds. */
-  maxRetryDelayMs: number;
-  /** How much the wait grows after each failed attempt. */
-  retryBackoffFactor: number;
-  /** The folder under DATA_DIR where the built-in database (PGlite) keeps its files. */
-  pgliteDirName: string;
-}
-
-export const DATABASE_DEFAULTS: Readonly<DatabaseSettings> = Object.freeze({
-  connectTimeoutMs: 60_000,
-  firstRetryDelayMs: 500,
-  maxRetryDelayMs: 5_000,
-  retryBackoffFactor: 2,
-  pgliteDirName: 'pg',
+export const POOL_DEFAULTS: Readonly<PoolSettings> = Object.freeze({
+  closeTimeoutSeconds: 1,
 });
 
 /** How Symphony talks to a wrapped (upstream) GraphQL API. */

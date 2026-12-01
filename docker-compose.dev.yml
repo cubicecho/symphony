@@ -1,0 +1,18 @@
+# Postgres only, for `npm run db:up`. Its own project name, so it never collides with docker-compose.yml's containers.
+name: symphony-dev
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: symphony, POSTGRES_PASSWORD: symphony, POSTGRES_DB: symphony }
+    ports:
+      # Loopback by default. Set DEV_BIND=0.0.0.0 when the Docker daemon is remote.
+      - "${DEV_BIND:-127.0.0.1}:${POSTGRES_PORT:-5436}:5432"
+    volumes: [symphony_dev_pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U symphony -d symphony"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  symphony_dev_pgdata:

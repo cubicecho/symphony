@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: ci }
         ports: ["5432:5432"]
         options: >-
@@ -77,14 +77,12 @@ jobs:
           tags: ghcr.io/cubicecho/symphony:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # Settings reach the app through .env; PORT there must not move the app off the container's 3000.
+      # Settings reach the app through .env; neither PORT nor DATABASE_URL there may move the app off the container's own.
       - name: Write a .env
-        run: printf 'SYMPHONY_MCP_KEY=ci-key\nPORT=3000\nDATA_DIR=./not-the-volume\n' > .env
+        run: printf 'SYMPHONY_MCP_KEY=ci-key\nPORT=3000\nDATABASE_URL=postgres://nowhere:1/not-the-compose-one\n' > .env
       # --wait blocks until the app's healthcheck passes.
       - name: Start the stack
         run: docker compose up -d --no-build --wait --wait-timeout 180
-      - name: DATA_DIR stays the volume
-        run: docker compose logs | grep -F 'PGlite at /data/pg'
       - name: /healthz answers
         run: curl -fsS http://127.0.0.1:3000/healthz
       - name: Home is served

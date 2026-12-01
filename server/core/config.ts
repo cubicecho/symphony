@@ -1,13 +1,7 @@
 // The environment, read in one place. Every getter falls back to a group in defaults.ts.
 import { readFileSync } from 'node:fs';
-import {
-  DATABASE_DEFAULTS,
-  DISCOVERY_DEFAULTS,
-  SERVER_DEFAULTS,
-  STORE_DEFAULTS,
-  SUBSCRIPTION_DEFAULTS,
-  type SubscriptionSettings,
-} from './defaults.ts';
+import { DATABASE_DEFAULTS } from '@cubicecho/server-kit/db';
+import { DISCOVERY_DEFAULTS, SERVER_DEFAULTS, SUBSCRIPTION_DEFAULTS, type SubscriptionSettings } from './defaults.ts';
 
 /** A postgres:// (or postgresql://) URL. Anything else in DATABASE_URL is refused by preflight. */
 export const POSTGRES_URL = /^postgres(ql)?:\/\//;
@@ -86,18 +80,9 @@ export function host(): string {
 }
 
 /**
- * Where the built-in database lives.
+ * Where Postgres is.
  *
- * @returns `DATA_DIR`, or `STORE_DEFAULTS.dataDir`.
- */
-export function dataDir(): string {
-  return process.env.DATA_DIR || STORE_DEFAULTS.dataDir;
-}
-
-/**
- * The Postgres server, when one is used.
- *
- * @returns `DATABASE_URL`, or empty for the built-in PGlite.
+ * @returns `DATABASE_URL`. Preflight has refused an empty one.
  */
 export function databaseUrl(): string {
   return process.env.DATABASE_URL ?? '';
