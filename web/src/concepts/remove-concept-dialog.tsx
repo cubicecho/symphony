@@ -15,7 +15,7 @@ export function RemoveConceptDialog({ name, open, onOpenChange, onConfirm }: Rem
       open={open}
       onOpenChange={onOpenChange}
       title={`Remove ${name}?`}
-      description="The unified API stops serving it. The members' own data is not touched."
+      description="Its graph stops serving it. The members' own data is not touched."
       confirmLabel="Remove concept"
       requireText={name}
       onConfirm={onConfirm}

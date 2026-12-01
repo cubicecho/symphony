@@ -36,6 +36,8 @@ const STARTER_DEFINITION = {
 };
 
 interface ConceptEditorProps {
+  /** The graph the concept is in, or is made in. */
+  graph: { id: string; name: string };
   /** The concept as last saved. Left out, the editor creates one. */
   concept?: Concept | undefined;
 }
@@ -44,7 +46,7 @@ interface ConceptEditorProps {
  * The concept editor: the definition as JSON, Save, the problems the server located, and a summary of what the
  * definition says beside it.
  */
-export function ConceptEditor({ concept }: ConceptEditorProps) {
+export function ConceptEditor({ graph, concept }: ConceptEditorProps) {
   const navigate = useNavigate();
   const saveConcept = useSaveConcept();
   const removeConcept = useRemoveConcept();
@@ -59,8 +61,8 @@ export function ConceptEditor({ concept }: ConceptEditorProps) {
    * @param definition - The parsed definition.
    */
   const save = async (definition: unknown): Promise<void> => {
-    const saved = await saveConcept.mutateAsync(definition);
-    void navigate({ to: '/concepts/$name', params: { name: saved.name }, replace: true });
+    const saved = await saveConcept.mutateAsync({ definition, graph: graph.id });
+    void navigate({ to: '/concepts/$name', params: { name: saved.id }, replace: true });
   };
 
   /** Removes the concept and goes back to the list, or says why not. */
@@ -69,7 +71,7 @@ export function ConceptEditor({ concept }: ConceptEditorProps) {
       return;
     }
     removeConcept.mutate(concept.id, {
-      onSuccess: () => void navigate({ to: '/concepts' }),
+      onSuccess: () => void navigate({ to: '/concepts', search: { graph: graph.name } }),
       onError: (error) => setProblem(`Couldn't remove ${concept.name}. ${messageOf(error) ?? ''}`.trim()),
     });
   };
@@ -78,14 +80,16 @@ export function ConceptEditor({ concept }: ConceptEditorProps) {
     <>
       <PageLayout
         title={concept?.name ?? 'New concept'}
-        description={concept === undefined ? undefined : `${formatCount(memberCount, 'member')}.`}
+        description={
+          concept === undefined ? `In ${graph.name}.` : `${formatCount(memberCount, 'member')}, in ${graph.name}.`
+        }
         backSlot={
           <Button
             variant="ghost"
             size="sm"
             iconSlot={<ArrowLeft />}
             content="Concepts"
-            linkSlot={<Link to="/concepts" />}
+            linkSlot={<Link to="/concepts" search={{ graph: graph.name }} />}
           />
         }
         actionSlot={

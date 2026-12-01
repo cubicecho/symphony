@@ -7,7 +7,7 @@ const SERVABLE_LABELS = {
 } as const;
 
 interface ConceptServableBadgeProps {
-  /** Whether the unified API serves the concept, or would once it is saved. */
+  /** Whether its graph serves the concept, or would once it is saved. */
   servable: boolean;
   /** A stored concept, or a draft or proposal that is not one yet. */
   kind?: keyof typeof SERVABLE_LABELS | undefined;

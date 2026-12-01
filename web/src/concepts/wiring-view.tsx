@@ -13,10 +13,12 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { GitBranch, Pencil, Plus, Undo2 } from '@/components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ProblemAlert } from '@/core/problem-alert';
+import { GraphPicker, UNIFIED_CHOICE } from '@/graphs/graph-picker';
+import { useGraphs, useUnifiedStatus } from '@/graphs/use-graphs';
 import { messageOf } from '@/lib/error-message';
 import { useUpstreams } from '@/upstreams/use-upstreams';
-import { type UnifiedProblem, UnifiedProblemList } from './unified-status-card.tsx';
-import { type SourceWiring, useClearWiringOverride, useSourceWiring, useUnifiedStatus } from './use-concepts.ts';
+import { type ComposedProblem, ComposedProblemList } from './composed-status-card.tsx';
+import { type SourceWiring, useClearWiringOverride, useSourceWiring } from './use-concepts.ts';
 import { WiringDialog } from './wiring-dialog.tsx';
 import { type WiringEntryKind, type WiringRow, type WiringRowOrigin, wiringRows } from './wiring-rows.ts';
 
@@ -36,9 +38,21 @@ const ORIGIN_BADGES = {
 /** Which dialog the screen has open, fresh each time by its session. */
 type OpenDialog = { wiring: SourceWiring | undefined; session: number } | null;
 
-/** The wiring screen: per source, the renames and merge keys the unified API composes it with, and the override. */
-export function WiringView() {
-  const query = useSourceWiring();
+interface WiringViewProps {
+  /** The graph to show, by name. Left out, or unknown, the unified API. */
+  graphName: string | undefined;
+  onGraphChange: (name: string) => void;
+}
+
+/**
+ * The wiring screen: per source, the renames and merge keys a graph, or the unified API, composes it with, and the
+ * override.
+ */
+export function WiringView({ graphName, onGraphChange }: WiringViewProps) {
+  const graphsQuery = useGraphs();
+  const graphs = graphsQuery.data ?? [];
+  const graph = graphs.find((one) => one.name === graphName);
+  const query = useSourceWiring(graph?.id);
   const statusQuery = useUnifiedStatus();
   const upstreamsQuery = useUpstreams();
   const wirings = query.data ?? [];
@@ -46,11 +60,19 @@ export function WiringView() {
   const [sessions, setSessions] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const wiringProblems = (statusQuery.data?.problems ?? []).filter((one) => one.kind === 'WIRING');
-  const wiredSources = new Set(wirings.map((wiring) => wiring.source));
-  const unwiredSources = [...(upstreamsQuery.data ?? []).map((upstream) => upstream.name), CONCEPT_SOURCE].filter(
-    (source) => wiredSources.has(source) === false,
+  const wiringProblems = ((graph === undefined ? statusQuery.data : graph.status)?.problems ?? []).filter(
+    (one) => one.kind === 'WIRING',
   );
+  const wiredSources = new Set(wirings.map((wiring) => wiring.source));
+  const grouped = new Set(graphs.flatMap((one) => one.upstreams.map((upstream) => upstream.id)));
+  const directNames = (upstreamsQuery.data ?? [])
+    .filter((upstream) => upstream.builtIn === false && grouped.has(upstream.id) === false)
+    .map((upstream) => upstream.name);
+  const sourceNames =
+    graph === undefined
+      ? [...graphs.map((one) => one.name), ...directNames]
+      : [...graph.upstreams.map((upstream) => upstream.name), CONCEPT_SOURCE];
+  const unwiredSources = sourceNames.filter((source) => wiredSources.has(source) === false);
   // A problem about a source the derivation could not wire at all has no card to sit in.
   const unplacedProblems = wiringProblems.filter(
     (one) => one.source === null || wiredSources.has(one.source) === false,
@@ -70,7 +92,7 @@ export function WiringView() {
     <>
       <PageLayout
         title="Wiring"
-        description="How each source's types and fields are named in the unified API, and how entities are merged across sources. Concepts generate it; an override changes it."
+        description="How each source's types and fields are named, and how entities are merged across sources. Concepts generate a graph's; clashing names generate the unified API's. An override changes it."
         actionSlot={
           <Button
             size="sm"
@@ -83,12 +105,18 @@ export function WiringView() {
         }
         contentSlot={
           <>
+            <GraphPicker
+              graphs={graphs}
+              value={graph?.name ?? UNIFIED_CHOICE}
+              onValueChange={onGraphChange}
+              withUnified
+            />
             <ProblemAlert problem={problem} onDismiss={() => setProblem(null)} />
             {unplacedProblems.length === 0 ? null : (
               <Section
                 title="Not wired"
                 description="What the concepts' documents did not let Symphony derive. Fix the concept, or wire the source by hand."
-                contentSlot={<UnifiedProblemList problems={unplacedProblems} label="Wiring problems" />}
+                contentSlot={<ComposedProblemList problems={unplacedProblems} label="Wiring problems" />}
               />
             )}
             <LoadState
@@ -99,7 +127,11 @@ export function WiringView() {
                 <EmptyState
                   iconSlot={<GitBranch />}
                   title="No wiring yet"
-                  description="Servable concepts generate it. Wire a source by hand to rename its types and fields in the unified API."
+                  description={
+                    graph === undefined
+                      ? 'No names clash. Wire a source by hand to rename its types and fields, or to merge an entity across graphs.'
+                      : 'Servable concepts generate it. Wire a source by hand to rename its types and fields.'
+                  }
                   actionSlot={<Button variant="outline" content="Go to Concepts" linkSlot={<Link to="/concepts" />} />}
                 />
               }
@@ -108,6 +140,7 @@ export function WiringView() {
               <SourceWiringCard
                 key={wiring.source}
                 wiring={wiring}
+                graph={graph?.id}
                 problems={wiringProblems.filter((one) => one.source === wiring.source)}
                 onEdit={() => openDialog(wiring)}
                 onProblem={setProblem}
@@ -126,6 +159,7 @@ export function WiringView() {
             }
           }}
           wiring={dialog.wiring}
+          graph={graph?.id}
           sources={unwiredSources}
         />
       )}
@@ -135,15 +169,17 @@ export function WiringView() {
 
 interface SourceWiringCardProps {
   wiring: SourceWiring;
+  /** The id of the graph it is wired in; undefined for the unified API. */
+  graph: string | undefined;
   /** The wiring problems about this source. */
-  problems: readonly UnifiedProblem[];
+  problems: readonly ComposedProblem[];
   onEdit: () => void;
   /** Told what went wrong when clearing the override fails. */
   onProblem: (problem: string) => void;
 }
 
 /** One source's wiring: a row per rename and merge key with where it came from, Edit, and Clear override. */
-function SourceWiringCard({ wiring, problems, onEdit, onProblem }: SourceWiringCardProps) {
+function SourceWiringCard({ wiring, graph, problems, onEdit, onProblem }: SourceWiringCardProps) {
   const clearOverride = useClearWiringOverride();
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
   const rows = wiringRows(wiring);
@@ -151,16 +187,19 @@ function SourceWiringCard({ wiring, problems, onEdit, onProblem }: SourceWiringC
 
   /** Drops the override, and says so when the server refuses. */
   const clear = (): void => {
-    clearOverride.mutate(wiring.source, {
-      onError: (error) => onProblem(`Couldn't clear ${wiring.source}'s override. ${messageOf(error) ?? ''}`.trim()),
-    });
+    clearOverride.mutate(
+      { source: wiring.source, graph },
+      {
+        onError: (error) => onProblem(`Couldn't clear ${wiring.source}'s override. ${messageOf(error) ?? ''}`.trim()),
+      },
+    );
   };
 
   return (
     <>
       <CardLayout
         title={wiring.source}
-        description={wiring.generated === null ? 'Wired by hand: no concept generates wiring for it.' : undefined}
+        description={wiring.generated === null ? 'Wired by hand: nothing generates wiring for it.' : undefined}
         actionSlot={
           <>
             {hasOverride ? <Badge variant="warning-soft">Overridden</Badge> : null}
@@ -180,7 +219,7 @@ function SourceWiringCard({ wiring, problems, onEdit, onProblem }: SourceWiringC
         contentSlot={
           <div className="grid gap-4">
             {problems.length === 0 ? null : (
-              <UnifiedProblemList problems={problems} label={`Wiring problems for ${wiring.source}`} />
+              <ComposedProblemList problems={problems} label={`Wiring problems for ${wiring.source}`} />
             )}
             {rows.length === 0 ? (
               <EmptyState compact title="No renames or merge keys." />
@@ -202,7 +241,7 @@ function SourceWiringCard({ wiring, problems, onEdit, onProblem }: SourceWiringC
         open={isConfirmingClear}
         onOpenChange={setIsConfirmingClear}
         title={`Clear ${wiring.source}'s override?`}
-        description="Every rename and merge key you set or removed goes back to what the concepts generate."
+        description="Every rename and merge key you set or removed goes back to what is generated."
         confirmLabel="Clear override"
         onConfirm={clear}
       />

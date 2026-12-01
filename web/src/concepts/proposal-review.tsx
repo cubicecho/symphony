@@ -89,14 +89,14 @@ export function ProposalReview({ proposal }: ProposalReviewProps) {
     <>
       <PageLayout
         title={name}
-        description={`${labelOf(SOURCE_LABELS, proposal.source)} proposal. ${when}.`}
+        description={`${labelOf(SOURCE_LABELS, proposal.source)} proposal for ${proposal.graph.name}. ${when}.`}
         backSlot={
           <Button
             variant="ghost"
             size="sm"
             iconSlot={<ArrowLeft />}
             content="Concepts"
-            linkSlot={<Link to="/concepts" />}
+            linkSlot={<Link to="/concepts" search={{ graph: proposal.graph.name }} />}
           />
         }
         actionSlot={
@@ -118,7 +118,7 @@ export function ProposalReview({ proposal }: ProposalReviewProps) {
                 size="sm"
                 variant="outline"
                 content="Open concept"
-                linkSlot={<Link to="/concepts/$name" params={{ name: proposal.concept.name }} />}
+                linkSlot={<Link to="/concepts/$name" params={{ name: proposal.concept.id }} />}
               />
             )}
           </>
@@ -139,7 +139,7 @@ export function ProposalReview({ proposal }: ProposalReviewProps) {
               problems={refusedProblems ?? proposal.problems}
               problemsIntro={refusedProblems === null ? STORED_PROBLEMS : REFUSED_PROBLEMS}
               onSave={isPending ? saveRevision : undefined}
-              description="JSON, as submitted. Saving stores a revision of this proposal, problems and all; accepting saves it as a concept, which recomposes the unified API."
+              description="JSON, as submitted. Saving stores a revision of this proposal, problems and all; accepting saves it as a concept, which recomposes its graph."
               isEdit
               createLabel="Save revision"
               editLabel="Save revision"

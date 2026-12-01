@@ -32,5 +32,5 @@ function ConceptRoute() {
     );
   }
   // A save hands back a new updatedAt, so the form starts again from what was saved.
-  return <ConceptEditor key={`${concept.id}:${concept.updatedAt}`} concept={concept} />;
+  return <ConceptEditor key={`${concept.id}:${concept.updatedAt}`} graph={concept.graph} concept={concept} />;
 }

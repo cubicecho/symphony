@@ -52,12 +52,14 @@ export function useConceptDrafts(upstreams: readonly string[] | null) {
  * The stored proposals, newest first.
  *
  * @param filter - One status, or ALL.
+ * @param graph - The id of the graph they are for.
  * @returns The query.
  */
-export function useConceptProposals(filter: ProposalFilter) {
+export function useConceptProposals(filter: ProposalFilter, graph: string) {
   return useQuery({
-    queryKey: [...PROPOSALS_KEY, 'list', filter],
-    queryFn: async () => (await request(ConceptProposalsDocument, { status: statusOfFilter(filter) })).conceptProposals,
+    queryKey: [...PROPOSALS_KEY, 'list', filter, graph],
+    queryFn: async () =>
+      (await request(ConceptProposalsDocument, { status: statusOfFilter(filter), graph })).conceptProposals,
   });
 }
 
@@ -102,6 +104,8 @@ export interface ProposalSubmission {
   id?: string | undefined;
   note?: string | undefined;
   source?: ConceptProposalSource | undefined;
+  /** The graph's id. A revision that leaves it out stays in its graph. */
+  graph?: string | undefined;
 }
 
 /**
@@ -113,8 +117,8 @@ export interface ProposalSubmission {
 export function useSubmitConceptProposal() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ definition, id, note, source }: ProposalSubmission) =>
-      (await request(SubmitConceptProposalDocument, { definition, id, note, source })).submitConceptProposal,
+    mutationFn: async ({ definition, id, note, source, graph }: ProposalSubmission) =>
+      (await request(SubmitConceptProposalDocument, { definition, id, note, source, graph })).submitConceptProposal,
     onSuccess: (proposal) => storeProposal(client, proposal),
   });
 }

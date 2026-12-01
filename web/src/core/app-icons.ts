@@ -11,4 +11,5 @@ export {
   LayoutGrid,
   Maximize2,
   Music,
+  Waypoints,
 } from 'lucide-react';

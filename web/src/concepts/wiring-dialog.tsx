@@ -15,6 +15,8 @@ interface WiringDialogProps {
   onOpenChange: (open: boolean) => void;
   /** The source to edit. Left out, the dialog wires a source that has no wiring yet, chosen from `sources`. */
   wiring?: SourceWiring | undefined;
+  /** The id of the graph it is wired in; undefined for the unified API. */
+  graph: string | undefined;
   /** The sources that can be wired, when `wiring` is left out. */
   sources?: readonly string[] | undefined;
 }
@@ -37,7 +39,7 @@ const BLANK_MERGE_KEY: MergeKeyDraft = { type: '', keyField: '', lookupField: ''
  * Edits a source's wiring: every effective rename and merge key, generated or not, can be changed or removed, and
  * new ones added. Saving stores only the difference from the generated wiring, as the source's override.
  */
-export function WiringDialog({ open, onOpenChange, wiring, sources = [] }: WiringDialogProps) {
+export function WiringDialog({ open, onOpenChange, wiring, graph, sources = [] }: WiringDialogProps) {
   const setOverride = useSetWiringOverride();
   const [serverError, setServerError] = useState<string | undefined>(undefined);
   const isEdit = wiring !== undefined;
@@ -55,7 +57,7 @@ export function WiringDialog({ open, onOpenChange, wiring, sources = [] }: Wirin
       }
       const override = overrideFromDraft(value.source, generated, value, wiring?.override ?? null);
       try {
-        await setOverride.mutateAsync({ source: value.source, override });
+        await setOverride.mutateAsync({ source: value.source, override, graph });
         onOpenChange(false);
       } catch (error) {
         setServerError(messageOf(error) ?? 'The wiring was not saved. Try again.');
@@ -139,7 +141,7 @@ export function WiringDialog({ open, onOpenChange, wiring, sources = [] }: Wirin
       onOpenChange={onOpenChange}
       size="xl"
       title={isEdit ? `Wiring for ${wiring.source}` : 'Wire a source'}
-      description="What the unified API calls this source's types and fields, and how it fetches an entity from it by key. Change or remove any entry, generated or not, or add your own: saving stores the difference from the generated wiring."
+      description="What to call this source's types and fields, and how it fetches an entity from it by key. Change or remove any entry, generated or not, or add your own: saving stores the difference from the generated wiring."
       hasUnsavedChanges={() => form.state.isDefaultValue === false}
       wrapperSlot={(parts, { className }) => (
         <form.AppForm>
@@ -156,7 +158,7 @@ export function WiringDialog({ open, onOpenChange, wiring, sources = [] }: Wirin
               name="source"
               label="Source"
               required
-              placeholder="Choose an upstream"
+              placeholder="Choose a source"
               options={sources.map((source) => ({ value: source, label: source }))}
               validators={{ onChange: ({ value }) => (value === '' ? 'Choose the source to wire.' : undefined) }}
             />
