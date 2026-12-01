@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { discoveryMiddleware } from '@cubicecho/mcp-discovery';
+import { graphqlLogger, REQUEST_ID } from '@cubicecho/server-kit/graphql';
 import express, { type Express } from 'express';
 import { createYoga } from 'graphql-yoga';
 import { createComponentCatalog } from '../catalog/catalog.ts';
@@ -28,7 +29,6 @@ import { createProposalService } from '../gateway/proposal-service.ts';
 import { createScopes } from '../gateway/scopes.ts';
 import { GRAPH_ENDPOINT_PATTERN, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';
 import { createWiringService } from '../gateway/wiring-service.ts';
-import { graphqlLogger } from '../graphql/logger.ts';
 import { useOperationLimits } from '../graphql/operation-limits.ts';
 import { buildSchema, type Context } from '../graphql/schema.ts';
 import { createMcpHandler, MCP_ENDPOINT } from '../mcp/endpoint.ts';
@@ -180,6 +180,7 @@ export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...d
     schema: buildSchema(),
     graphqlEndpoint: GRAPHQL_ENDPOINT,
     logging: graphqlLogger,
+    requestId: REQUEST_ID,
     graphiql: isProduction() === false,
     plugins: [useOperationLimits()],
     context: () => services,

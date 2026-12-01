@@ -3,6 +3,7 @@ import { createDefaultExecutor } from '@graphql-mesh/transport-common';
 import httpTransport from '@graphql-mesh/transport-http';
 import restTransport from '@graphql-mesh/transport-rest';
 import { print } from 'graphql';
+import { meshLogger } from './logger.ts';
 import { type GraphSource, IN_PROCESS_TRANSPORT, type Source } from './sources.ts';
 
 /** The gateway's `transports` option: a transport per kind a supergraph's `@transport` directive names. */
@@ -11,6 +12,14 @@ type TransportsGetter = Extract<Transports, (kind: string) => unknown>;
 type Transport = Extract<Awaited<ReturnType<TransportsGetter>>, { getSubgraphExecutor: unknown }>;
 
 type Executor = ReturnType<typeof createDefaultExecutor>;
+type RestOptions = Parameters<typeof restTransport.getSubgraphExecutor>[0];
+
+/** The REST transport, given the logger it still takes; gateway-runtime 3 no longer hands one to its transports. */
+const restWithLogger: Transport = {
+  getSubgraphExecutor: (options) =>
+    // Its types are transport-common 1's, whose `log` is another major of the same logger class. It reads no `log`.
+    restTransport.getSubgraphExecutor({ ...options, logger: meshLogger } as unknown as RestOptions),
+};
 
 /**
  * Executes a graph on its own gateway.
@@ -60,7 +69,7 @@ function inProcessTransport(getSources: () => readonly Source[]): Transport {
 export function createTransports(getSources: () => readonly Source[]): TransportsGetter {
   const byKind: Readonly<Record<string, Transport>> = {
     http: httpTransport,
-    rest: restTransport,
+    rest: restWithLogger,
     [IN_PROCESS_TRANSPORT]: inProcessTransport(getSources),
   };
   return (kind) => {
