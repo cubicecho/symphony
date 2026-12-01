@@ -125,8 +125,8 @@ not fail to load: it fails later, as a transform error, because the loader accep
 
 ### The unified API as an upstream
 
-The served supergraph is also a built-in upstream named `unified` (fixed id `UNIFIED_UPSTREAM_ID`), added by
-`withUnifiedUpstream` in `server/gateway/unified-upstream.ts`. `createApp` decorates the stored upstream service with
+The served supergraph is also a built-in upstream named `unified` (fixed id `UNIFIED_UPSTREAM_ID`), added with the
+graphs by `withGraphUpstreams` in `server/gateway/graph-upstreams.ts`. `createApp` decorates the stored upstream service with
 it and hands the decorated one to `/graphql`, `/mcp`, `/proxy` and the modules. The concepts, the wiring and the
 gateway get the stored one, so the gateway never composes from its own output. Its schema is introspected in-process
 from the runtime after each successful composition (so it is exactly what `/unified/graphql` serves); requests are
@@ -168,6 +168,29 @@ here needs it.
   `String!` was not tested, but it is expected to fail the same way. Real upstreams may need a type-coercing
   transform.
 
+## Graphs
+
+Concepts first belonged to the one unified API. They now belong to a graph: some of the upstreams, composed on their
+own. `server/gateway/graph-gateways.ts` runs one gateway per graph (`served-graph.ts`) and one for the unified API,
+which composes the graphs' _served_ schemas and the upstreams in no graph. `assembly.ts` reads each one's sources.
+
+- **Why layered, not one flat supergraph.** In a flat composition each upstream gets one set of renames, so it could
+  not be in two graphs, two graphs could not each have a `Team`, and one upstream that fails to compose takes
+  everything down. Layered, a graph that fails keeps serving what it last composed, and so does the unified API. The
+  cost is a gateway per graph, and a second planning step for a query that comes in through the unified API.
+- **A graph as a source.** A `graph` source has the in-process transport, and runs its documents on the graph's own
+  gateway. The introspected schema of a Mesh gateway carries Mesh's own directives and `_DirectiveExtensions`, which
+  another composition refuses as duplicates, so `withoutGatewayTypes` removes them first.
+- **Names that clash** (`name-clashes.ts`). Without merge keys, the composer fuses two graphs' `Team` and `createTeam`
+  silently, or fails with `SATISFIABILITY_ERROR`. With any merge key in the composition it is strict, and refuses a
+  root field or an object type two sources resolve (`INVALID_FIELD_SHARING`). So the older source keeps a name and the
+  newer's is prefixed with its source, as generated wiring in the unified API. Scalars, and enums both define the same,
+  are shared. Two upstreams in no graph are left as they are.
+- **Merging across graphs** is never automatic. An override in the unified API removes the generated type rename, and
+  gives both graphs a merge key.
+- **Recomposing.** A change recomposes the graphs it touches; a graph whose served schema changed then recomposes the
+  unified API. At boot the graphs compose first, so no module is checked against a unified API without them.
+
 ## Concepts
 
 A concept (`server/concepts/`) is one entity stored in several upstreams, its members. The concept subgraph serves
@@ -186,7 +209,7 @@ A concept (`server/concepts/`) is one entity stored in several upstreams, its me
   because it marks fields `@inaccessible`, which Federation applies to the whole supergraph, and `@override` takes
   one `from` subgraph per field and needs the sanitized subgraph names. A conflict nothing settles is left to the
   gateway. Conflicts settled by a priority, and those nothing settles, are reported as `warnings` on the concept
-  (`Concept.warnings`, `get_concept`) and in `unifiedStatus.warnings` / `get_unified_status`, with the type, field,
+  (`Concept.warnings`, `get_concept`) and in the graph's `status.warnings` / `get_unified_status`, with the type, field,
   sources, `priority` and `servedBy`. Warnings never stop anything being served. Saving checks that a priority's
   member gives the type that field, as its generated wiring renames it. Serving a shared field from the concept
   subgraph costs a fetch of every member when a query starts from a member's root field.

@@ -1,7 +1,7 @@
 # Writing a Symphony module
 
 A module is **one TSX file** that renders one piece of UI over **one or more upstream GraphQL APIs**
-(any mix of stored upstreams and the built-in `unified` one). Symphony checks it, compiles it, and shows
+(any mix of stored upstreams and the built-in ones: the graphs, and `unified`). Symphony checks it, compiles it, and shows
 it on pages, where it queries the upstreams through Symphony's proxy. You never see an upstream's address
 or its credentials: the runtime sends every document for you.
 
@@ -145,7 +145,7 @@ function RunLog({ runId }: { runId: string | null }) {
   once, as JSON, whatever the request accepts.
 - **Limits.** Symphony closes a stream that has had no event for a while (5 minutes by default; the module then
   reconnects), refuses one over its stream limits, and ends one whose event is too large.
-- **Not through `unified`.** The built-in unified API doesn't stream subscriptions yet: tag the document
+- **Not through `unified` or a graph.** The built-in APIs don't stream subscriptions yet: tag the document
   `gql.from('<upstream>')` for the upstream that serves the field.
 - **Agents can't subscribe.** `run_query` refuses subscription documents. To see the same data, run the upstream's
   snapshot query, one that returns what happened so far (Task Server's `run_events(runId, afterSeq)`).
