@@ -14,9 +14,6 @@ export const MCP_ENDPOINT = '/mcp';
 /** What an Authorization header's value starts with. */
 const BEARER_PREFIX = 'Bearer ';
 
-/** Statuses this endpoint sends that wire.ts does not list. */
-const McpHttpStatus = { MethodNotAllowed: 405, ServerError: 500 } as const;
-
 /** JSON-RPC's code for an error inside the server. */
 const JSON_RPC_INTERNAL_ERROR = -32603;
 
@@ -97,7 +94,7 @@ async function handlePost(services: Services, version: string, request: Request,
   } catch (error) {
     console.error(LOG_TAG, `request failed: ${errorMessage(error)}`);
     if (response.headersSent === false) {
-      response.status(McpHttpStatus.ServerError).json({
+      response.status(HttpStatus.InternalServerError).json({
         jsonrpc: '2.0',
         error: { code: JSON_RPC_INTERNAL_ERROR, message: 'Internal server error' },
         id: null,
@@ -125,7 +122,7 @@ export function createMcpHandler(services: Services, options: McpHandlerOptions)
     const isPost = request.method === POST;
     if (isPost === false) {
       response
-        .status(McpHttpStatus.MethodNotAllowed)
+        .status(HttpStatus.MethodNotAllowed)
         .set('Allow', POST)
         .json({ error: 'This MCP endpoint is stateless: send every message as a POST.' });
       return;

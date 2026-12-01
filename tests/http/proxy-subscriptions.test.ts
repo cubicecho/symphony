@@ -1,7 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { notFound } from '@cubicecho/server-kit/graphql';
-import { sql } from 'drizzle-orm';
 import express from 'express';
 import { SUBSCRIPTION_DEFAULTS } from '../../server/core/defaults.ts';
 import type { UpstreamService } from '../../server/core/services.ts';
@@ -89,7 +88,6 @@ beforeAll(async () => {
   const built = createApp({
     db: opened.db,
     mcpKey: 'test-key',
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: runs.fetch,
     subscriptions: { idleTimeoutSeconds: 1, maxStreamsPerUpstream: 2, maxEventBytes: 2000 },
   });

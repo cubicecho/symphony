@@ -1,6 +1,5 @@
 import type { AddressInfo } from 'node:net';
 import type { GraphqlServiceWatchHandlers } from '@cubicecho/graphql-mdns-discovery/mdns';
-import { sql } from 'drizzle-orm';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { createLanUpstreamService } from '../../server/discovery/lan-upstreams.ts';
 import { createApp } from '../../server/http/app.ts';
@@ -46,7 +45,6 @@ beforeAll(async () => {
   const { app } = createApp({
     db: opened.db,
     mcpKey: 'test-key',
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: fixtureFetch(),
     upstreams,
     lanUpstreams,

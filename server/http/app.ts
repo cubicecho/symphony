@@ -2,11 +2,12 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { discoveryMiddleware } from '@cubicecho/mcp-discovery';
 import { errorMessage, graphqlLogger, REQUEST_ID, useOperationLimits } from '@cubicecho/server-kit/graphql';
+import { checkHealth, createStaticHandler, HTTP_DEFAULTS } from '@cubicecho/server-kit/http';
 import express, { type Express } from 'express';
 import { createYoga } from 'graphql-yoga';
 import { createComponentCatalog } from '../catalog/catalog.ts';
 import { isProduction, lanDiscover, subscriptionSettings, trustProxy, version } from '../core/config.ts';
-import { HTTP_DEFAULTS, type SubscriptionSettings } from '../core/defaults.ts';
+import type { SubscriptionSettings } from '../core/defaults.ts';
 import { createEventFeed } from '../core/events.ts';
 import {
   type GraphEvent,
@@ -33,7 +34,6 @@ import { createMcpHandler, MCP_ENDPOINT } from '../mcp/endpoint.ts';
 import { createModuleService } from '../modules/module-service.ts';
 import { createPageService } from '../pages/page-service.ts';
 import { createUpstreamService, isSubscriptionRequest } from '../upstreams/upstream-service.ts';
-import { healthHandler } from './health.ts';
 import { createStreamProxy, type StreamProxy, wantsStream } from './stream-proxy.ts';
 
 const GRAPHQL_ENDPOINT = '/graphql';
@@ -55,8 +55,6 @@ export interface AppDeps extends Partial<Omit<Services, 'unified' | 'lanUpstream
   lanUpstreams?: LanUpstreams;
   /** The key MCP clients send. Empty shuts /mcp. */
   mcpKey: string;
-  /** Runs a trivial query, rejecting when the database doesn't answer. */
-  checkDatabase: () => Promise<unknown>;
   /** How upstream requests leave. Tests pass the fixture's fetch. */
   fetch?: typeof fetch;
   /** The built web app's directory. Left out in tests. */
@@ -103,7 +101,7 @@ function graphqlRequestOf(body: unknown): GraphQLRequest | null {
  * @param deps - The database, the MCP key, and any services a test replaces.
  * @returns The app, the services it was built with, and the gateways.
  */
-export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...deps }: AppDeps): BuiltApp {
+export function createApp({ db, mcpKey, dist, subscriptions, ...deps }: AppDeps): BuiltApp {
   const fetchDeps = deps.fetch ? { fetch: deps.fetch } : {};
   // Upstream and graph changes are followed in subscription order: concepts follow renames and wiring moves overrides
   // first, then the gateways recompose.
@@ -189,7 +187,10 @@ export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...d
   app.set('trust proxy', trustProxy());
   const json = express.json({ limit: HTTP_DEFAULTS.bodyLimit });
 
-  app.get('/healthz', healthHandler(checkDatabase));
+  app.get('/healthz', async (_req, res) => {
+    const health = await checkHealth(db, version());
+    res.status(health.ok ? HttpStatus.Ok : HttpStatus.ServiceUnavailable).json(health);
+  });
   // Public by design, so ahead of every door that asks for a key: the AI Catalog and the Server Card of /mcp.
   app.use(discoveryMiddleware(() => discoveryEndpoints({ version: version() })));
   app.use(GRAPHQL_ENDPOINT, json);
@@ -235,8 +236,7 @@ export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...d
 
   const hasWebBuild = dist !== undefined && existsSync(dist);
   if (hasWebBuild) {
-    app.use(express.static(dist));
-    app.get(WEB_ROUTES, (_req, res) => res.sendFile('index.html', { root: dist }));
+    app.get(WEB_ROUTES, createStaticHandler(dist));
   }
   return { app, services, gateways, streams, lanUpstreams };
 }

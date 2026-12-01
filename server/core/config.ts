@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   DATABASE_DEFAULTS,
   DISCOVERY_DEFAULTS,
-  HTTP_DEFAULTS,
+  SERVER_DEFAULTS,
   STORE_DEFAULTS,
   SUBSCRIPTION_DEFAULTS,
   type SubscriptionSettings,
@@ -70,19 +70,19 @@ function envPositiveInteger(name: string, fallback: number): number {
 /**
  * The port to listen on.
  *
- * @returns `PORT`, or `HTTP_DEFAULTS.port`.
+ * @returns `PORT`, or `SERVER_DEFAULTS.port`.
  */
 export function port(): number {
-  return envInteger(process.env.PORT, HTTP_DEFAULTS.port);
+  return envInteger(process.env.PORT, SERVER_DEFAULTS.port);
 }
 
 /**
  * The address to listen on.
  *
- * @returns `HOST`, or `HTTP_DEFAULTS.host`.
+ * @returns `HOST`, or `SERVER_DEFAULTS.host`.
  */
 export function host(): string {
-  return process.env.HOST || HTTP_DEFAULTS.host;
+  return process.env.HOST || SERVER_DEFAULTS.host;
 }
 
 /**
@@ -165,12 +165,12 @@ export function lanDiscover(): boolean {
 /**
  * Express's `trust proxy`.
  *
- * @returns `TRUST_PROXY` read as a boolean, a hop count or a list, or `HTTP_DEFAULTS.trustProxy`.
+ * @returns `TRUST_PROXY` read as a boolean, a hop count or a list, or `SERVER_DEFAULTS.trustProxy`.
  */
 export function trustProxy(): boolean | number | string {
   const raw = process.env.TRUST_PROXY ?? '';
   if (raw === '') {
-    return HTTP_DEFAULTS.trustProxy;
+    return SERVER_DEFAULTS.trustProxy;
   }
   if (raw === 'true' || raw === 'false') {
     return raw === 'true';

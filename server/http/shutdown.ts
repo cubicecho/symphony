@@ -1,9 +1,11 @@
 import type { Server } from 'node:http';
 import { errorMessage } from '@cubicecho/server-kit/graphql';
-import { HTTP_DEFAULTS, type HttpSettings } from '../core/defaults.ts';
+import { HTTP_DEFAULTS, type HttpSettings } from '@cubicecho/server-kit/http';
 import { MS_PER_SECOND } from '../core/wire.ts';
 
 const STOP_SIGNALS = ['SIGTERM', 'SIGINT'] as const;
+
+// The kit's stopOnSignals has no `cutOff`, which ends the proxy's subscription streams cleanly, so this one stays.
 
 /** What runs around the HTTP drain. */
 export interface ShutdownSteps {

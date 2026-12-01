@@ -3,7 +3,6 @@ import './core/preflight.ts';
 import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
 import { errorMessage } from '@cubicecho/server-kit/graphql';
-import { sql } from 'drizzle-orm';
 import { databaseUrl, dataDir, dbConnectTimeoutMs, host, lanAdvertise, mcpKey, port, version } from './core/config.ts';
 import { openDatabase } from './db/client.ts';
 import { waitForDatabase } from './db/wait.ts';
@@ -26,7 +25,6 @@ const key = mcpKey();
 const { app, gateways, streams, lanUpstreams } = createApp({
   db: opened.db,
   mcpKey: key,
-  checkDatabase: () => opened.db.execute(sql`select 1`),
   dist: WEB_DIST,
 });
 // Off unless LAN_ADVERTISE=true. The catalog and the card are served either way.

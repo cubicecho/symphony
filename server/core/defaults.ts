@@ -1,25 +1,16 @@
-/** How the HTTP server listens and stops. */
-export interface HttpSettings {
+/** How the server listens. */
+export interface ServerSettings {
   /** Port to listen on. `PORT` overrides it. */
   port: number;
   /** Address to listen on. `HOST` overrides it. The LAN by default, so an agent on another machine can reach /mcp. */
   host: string;
-  /** Largest request body, in the form express parses. Module sources arrive in it. */
-  bodyLimit: string;
-  /** How long in-flight requests get to finish on shutdown, in seconds. */
-  drainSeconds: number;
-  /** When shutdown gives up and exits, in seconds. Below Docker's 10 s stop grace. */
-  shutdownDeadlineSeconds: number;
   /** Express `trust proxy`. `TRUST_PROXY` overrides it. */
   trustProxy: boolean | number | string;
 }
 
-export const HTTP_DEFAULTS: Readonly<HttpSettings> = Object.freeze({
+export const SERVER_DEFAULTS: Readonly<ServerSettings> = Object.freeze({
   port: 3000,
   host: '0.0.0.0',
-  bodyLimit: '1mb',
-  drainSeconds: 5,
-  shutdownDeadlineSeconds: 8,
   trustProxy: false,
 });
 

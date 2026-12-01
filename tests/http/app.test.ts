@@ -1,6 +1,5 @@
 import type { AddressInfo } from 'node:net';
 import { ErrorCode, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
-import { sql } from 'drizzle-orm';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { createApp } from '../../server/http/app.ts';
 import { openTestDatabase } from '../db.ts';
@@ -43,7 +42,6 @@ beforeAll(async () => {
   const { app } = createApp({
     db: opened.db,
     mcpKey: 'test-key',
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: fixtureFetch(),
   });
   const server = app.listen(0);

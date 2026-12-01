@@ -2,11 +2,11 @@
 
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { HTTP_DEFAULTS } from '@cubicecho/server-kit/http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HTTP_DEFAULTS } from '../../server/core/defaults.ts';
 import { createMcpHandler } from '../../server/mcp/endpoint.ts';
 import { BROKEN_MARKER, createFakeServices, FAKE_ERROR, FAKE_GRAPH, FAKE_UPSTREAM } from './fake-services.ts';
 

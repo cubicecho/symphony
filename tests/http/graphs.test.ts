@@ -1,7 +1,6 @@
 // Two graphs through the whole app, each with its own concept of the same name, and the unified API composed from them
 // and an upstream in neither: names that clash stay apart, writes reach the right graph, and modules pick a graph.
 import type { AddressInfo } from 'node:net';
-import { sql } from 'drizzle-orm';
 import { createSchema, createYoga } from 'graphql-yoga';
 import { ErrorCode } from '../../server/core/errors.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
@@ -79,7 +78,6 @@ beforeAll(async () => {
   const built = createApp({
     db: opened.db,
     mcpKey: 'test-key',
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: async (input, init) => {
       const request = new Request(input, init);
       if (request.url.startsWith(CLOCK_URL)) {
