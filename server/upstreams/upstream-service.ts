@@ -2,6 +2,7 @@
 // Introspection and proxying share one sender, so headers, secrets, timeouts and size limits are applied
 // the same way to both.
 import { createHash } from 'node:crypto';
+import { badInput, conflict, errorMessage, notFound } from '@cubicecho/server-kit/graphql';
 import { eq, inArray } from 'drizzle-orm';
 import {
   buildClientSchema,
@@ -17,7 +18,7 @@ import {
 } from 'graphql';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { UPSTREAM_DEFAULTS, type UpstreamSettings } from '../core/defaults.ts';
-import { badInput, conflict, ErrorCode, errorMessage, notFound, upstreamFailed } from '../core/errors.ts';
+import { ErrorCode, upstreamFailed } from '../core/errors.ts';
 import type { EventFeed } from '../core/events.ts';
 import {
   type CachedSchema,

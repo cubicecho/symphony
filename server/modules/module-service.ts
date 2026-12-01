@@ -1,9 +1,10 @@
 // The modules: stored with their source and their upstreams, compiled on every save. A source that fails to
 // compile is kept with its errors, so an agent can fetch it back and fix it, and pages show a notice for it instead.
+
+import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { MODULE_DEFAULTS, type ModuleSettings } from '../core/defaults.ts';
-import { badInput, notFound } from '../core/errors.ts';
 import {
   type ModuleRecord,
   type ModuleService,

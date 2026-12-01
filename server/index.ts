@@ -2,9 +2,9 @@
 import './core/preflight.ts';
 import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { sql } from 'drizzle-orm';
 import { databaseUrl, dataDir, dbConnectTimeoutMs, host, lanAdvertise, mcpKey, port, version } from './core/config.ts';
-import { errorMessage } from './core/errors.ts';
 import { openDatabase } from './db/client.ts';
 import { waitForDatabase } from './db/wait.ts';
 import { createApp, WEB_DIST } from './http/app.ts';

@@ -2,6 +2,8 @@
 // Concepts generate it (a member's fetch document says which type is the entity, which aliases rename its fields,
 // and which root field looks it up by id). Users can define wiring for any upstream, and edit the generated
 // wiring, through overrides stored beside it: the effective wiring is the generated one with the overrides applied.
+
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import {
   type ArgumentNode,
   type DocumentNode,
@@ -21,7 +23,6 @@ import {
 } from 'graphql';
 import { z } from 'zod';
 import { type Concept, type ConceptMember, lowerFirst, memberApp, memberArgumentName } from '../concepts/concept.ts';
-import { errorMessage } from '../core/errors.ts';
 import type { MergeKey, Source, SourceRenames } from './sources.ts';
 
 /** The name the generated concept subgraph is composed under. Upstream names may not use it. */

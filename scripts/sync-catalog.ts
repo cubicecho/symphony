@@ -3,8 +3,8 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import type { RegistryFile, RegistryItem } from '../server/catalog/registry.ts';
-import { errorMessage } from '../server/core/errors.ts';
 
 /** The cubeui checkout read when `CUBEUI_DIR` is unset. */
 const DEFAULT_CUBEUI_DIR = '/home/vantreeseba/nas_code/cubicecho/cubeui';

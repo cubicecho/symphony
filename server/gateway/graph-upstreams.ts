@@ -1,7 +1,8 @@
 // The unified API and the graphs as upstreams modules can be written against. They are built in: they have no
 // upstream row, so they are added by decorating the upstream service the admin API, /mcp, /proxy and the modules see.
 // The gateways themselves compose from the undecorated service, so none composes from its own output.
-import { badInput, conflict, ErrorCode } from '../core/errors.ts';
+import { badInput, conflict } from '@cubicecho/server-kit/graphql';
+import { ErrorCode } from '../core/errors.ts';
 import type {
   Graph,
   GraphQLResponseBody,

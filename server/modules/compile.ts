@@ -2,10 +2,10 @@
 // browser runs. Every stage collects all the problems it finds, so one submit shows an agent everything.
 import { parse as parseTsx } from '@babel/parser';
 import type { File, Node, Program, StringLiteral } from '@babel/types';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { transform } from 'esbuild';
 import { GraphQLError, type GraphQLSchema, parse as parseGraphql, validate } from 'graphql';
 import { MODULE_DEFAULTS } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
 import { COMPONENT_PREFIX } from './allowlist.ts';
 import {
   type CompileError,

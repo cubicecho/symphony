@@ -1,6 +1,7 @@
 // Runs before anything else at boot, and exits with a sentence when the configuration can't work.
+
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { databaseUrl, dbConnectTimeoutMs, lanAdvertise, POSTGRES_URL, port, subscriptionSettings } from './config.ts';
-import { errorMessage } from './errors.ts';
 
 const MAX_PORT = 65_535;
 

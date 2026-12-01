@@ -1,6 +1,6 @@
 import type { Server } from 'node:http';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { HTTP_DEFAULTS, type HttpSettings } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
 import { MS_PER_SECOND } from '../core/wire.ts';
 
 const STOP_SIGNALS = ['SIGTERM', 'SIGINT'] as const;

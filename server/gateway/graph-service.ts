@@ -1,8 +1,9 @@
 // The stored graphs: which upstreams each one groups. What a graph serves is graph-gateways.ts.
+
+import { badInput, conflict, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { GRAPH_DEFAULTS } from '../core/defaults.ts';
-import { badInput, conflict, notFound } from '../core/errors.ts';
 import type { EventFeed } from '../core/events.ts';
 import {
   type Graph,

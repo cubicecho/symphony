@@ -1,6 +1,6 @@
 // A small in-process event feed: one service says something changed, others follow it, and neither imports the
 // other. Listeners run one after another, in the order they subscribed, so a later one sees what an earlier one did.
-import { errorMessage } from './errors.ts';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 
 /** Follows one kind of event. */
 export type EventListener<E> = (event: E) => void | Promise<void>;

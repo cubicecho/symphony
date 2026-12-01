@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { ErrorCode, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
 import { sql } from 'drizzle-orm';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { createApp } from '../../server/http/app.ts';
@@ -126,6 +127,19 @@ describe('the app', () => {
       { input: { pageSlug: 'home', moduleId } },
     );
     expect(body.data.addItem.items).toEqual([{ columnSpan: 2, module: { name: 'Orders' } }]);
+  });
+
+  it('refuses an operation over the limits with a 400, before it runs', async () => {
+    const aliases = Array.from({ length: OPERATION_LIMIT_DEFAULTS.maxAliases + 1 }, (_, i) => `p${i}: pages { slug }`);
+    const response = await fetch(`${base}/graphql`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: `{ ${aliases.join(' ')} }` }),
+    });
+    const body = await response.json();
+    expect(response.status).toBe(400);
+    expect(body.errors[0].extensions.code).toBe(ErrorCode.QueryTooComplex);
+    expect(body.data).toBeUndefined();
   });
 
   it('shuts /mcp to callers without the key', async () => {

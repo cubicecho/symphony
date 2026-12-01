@@ -1,8 +1,8 @@
 // The tools that say how to write a module: the components it may use, their docs, and the module contract.
 import { readFile } from 'node:fs/promises';
+import { notFound } from '@cubicecho/server-kit/graphql';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { notFound } from '../core/errors.ts';
 import type { Services } from '../core/services.ts';
 import { didYouMean, jsonResult, textResult } from './answers.ts';
 import { guard } from './tool-kit.ts';

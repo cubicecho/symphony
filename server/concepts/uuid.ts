@@ -1,6 +1,6 @@
 // Symphony's id for a concept entity: one UUID, the same value in every member upstream.
 import { randomUUID } from 'node:crypto';
-import { badInput } from '../core/errors.ts';
+import { badInput } from '@cubicecho/server-kit/graphql';
 
 /** A UUID in its canonical text form, in either case: 8-4-4-4-12 hex digits. */
 const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

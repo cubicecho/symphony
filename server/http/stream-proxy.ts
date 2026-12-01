@@ -2,10 +2,11 @@
 // "distinct connections" mode. Each browser stream holds one upstream stream; either closing closes the other.
 import { once } from 'node:events';
 import type { Writable } from 'node:stream';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import type { Request, Response } from 'express';
 import { GraphQLError } from 'graphql';
 import type { SubscriptionSettings } from '../core/defaults.ts';
-import { ErrorCode, errorMessage } from '../core/errors.ts';
+import { ErrorCode } from '../core/errors.ts';
 import type { GraphQLRequest, GraphQLResponseBody, UpstreamService } from '../core/services.ts';
 import { HttpStatus, MS_PER_SECOND } from '../core/wire.ts';
 import { EVENT_STREAM, SseEvent } from '../upstreams/sse.ts';

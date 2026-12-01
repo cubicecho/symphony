@@ -36,25 +36,6 @@ export const DISCOVERY_DEFAULTS: Readonly<DiscoverySettings> = Object.freeze({
   lanDiscover: false,
 });
 
-/** Bounds on one operation against Symphony's own admin API. */
-export interface OperationLimitSettings {
-  /** Deepest selection allowed. */
-  maxDepth: number;
-  /** Most aliases in one document. */
-  maxAliases: number;
-  /** Highest cost an operation may have. */
-  maxCost: number;
-  /** Cost of a field with no hint of its own. */
-  defaultFieldCost: number;
-}
-
-export const OPERATION_LIMIT_DEFAULTS: Readonly<OperationLimitSettings> = Object.freeze({
-  maxDepth: 8,
-  maxAliases: 15,
-  maxCost: 10_000,
-  defaultFieldCost: 1,
-});
-
 /** Where the server keeps what it writes. */
 export interface StoreSettings {
   /** Directory holding the built-in database (`pg/`). `DATA_DIR` overrides it. Relative to the working directory. */

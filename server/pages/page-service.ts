@@ -1,9 +1,10 @@
 // The pages and the modules placed on them. Items keep their place as an integer that is renumbered
 // on every move, so places stay 0..n-1 with no gaps.
+
+import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, eq } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { LAYOUT_DEFAULTS, type LayoutSettings } from '../core/defaults.ts';
-import { badInput, notFound } from '../core/errors.ts';
 import { HOME_SLUG, type Page, type PageService } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
 import { items, modules, pages } from '../db/schema.ts';

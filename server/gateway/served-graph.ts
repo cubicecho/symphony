@@ -6,10 +6,11 @@
 // the last good supergraph serving. The served schema is introspected in-process after each composition, so the API
 // can be handed out as an upstream (graph-upstreams.ts) and validated against like any cached upstream schema.
 import { setTimeout as delay } from 'node:timers/promises';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import type { RequestHandler } from 'express';
 import { getIntrospectionQuery, type IntrospectionQuery } from 'graphql';
 import { GATEWAY_DEFAULTS, type GatewaySettings } from '../core/defaults.ts';
-import { ErrorCode, errorMessage } from '../core/errors.ts';
+import { ErrorCode } from '../core/errors.ts';
 import {
   type CachedSchema,
   type GraphQLRequest,

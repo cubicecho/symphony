@@ -1,9 +1,9 @@
 import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
+import { notFound } from '@cubicecho/server-kit/graphql';
 import { sql } from 'drizzle-orm';
 import express from 'express';
 import { SUBSCRIPTION_DEFAULTS } from '../../server/core/defaults.ts';
-import { notFound } from '../../server/core/errors.ts';
 import type { UpstreamService } from '../../server/core/services.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { UNIFIED_UPSTREAM_ID } from '../../server/gateway/unified-names.ts';

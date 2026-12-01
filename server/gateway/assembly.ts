@@ -1,8 +1,9 @@
 // What a graph, or the unified API, is composed from: its sources with their wiring, and what had to be left out.
+
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import type { Concept } from '../concepts/concept.ts';
 import { ConceptValidationError, createConceptSubgraph } from '../concepts/subgraph.ts';
 import { UPSTREAM_DEFAULTS } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
 import {
   type CachedSchema,
   type ConceptService,

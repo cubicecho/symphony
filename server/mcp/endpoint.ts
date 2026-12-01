@@ -1,8 +1,8 @@
 // The /mcp endpoint: Streamable HTTP, stateless (a fresh server and transport per POST), behind a key.
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Request, RequestHandler, Response } from 'express';
-import { errorMessage } from '../core/errors.ts';
 import type { Services } from '../core/services.ts';
 import { HttpStatus } from '../core/wire.ts';
 import { createSymphonyMcpServer } from './server.ts';
