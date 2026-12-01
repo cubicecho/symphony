@@ -35,7 +35,7 @@ type OpenDialog =
 export function UpstreamsView() {
   const query = useUpstreams();
   const upstreams = query.data ?? [];
-  // The built-in unified API is listed beside them, but has nothing to serve until one is added.
+  // The unified API and the graphs are listed beside them, but have nothing to serve until one is added.
   const addedCount = upstreams.filter((upstream) => upstream.builtIn === false).length;
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [sessions, setSessions] = useState(0);

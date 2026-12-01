@@ -6,8 +6,8 @@ import { sql } from 'drizzle-orm';
 import { buildClientSchema, getIntrospectionQuery, type IntrospectionQuery, printSchema } from 'graphql';
 import { ErrorCode } from '../../server/core/errors.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
-import type { UnifiedGatewayService } from '../../server/gateway/unified-service.ts';
-import { UNIFIED_UPSTREAM_ID, UNIFIED_UPSTREAM_NAME } from '../../server/gateway/unified-upstream.ts';
+import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
+import { UNIFIED_UPSTREAM_ID, UNIFIED_UPSTREAM_NAME } from '../../server/gateway/unified-names.ts';
 import { createApp } from '../../server/http/app.ts';
 import { openTestDatabase } from '../db.ts';
 import { createMemoUpstream, MEMO_ID, MEMO_UPSTREAM, MEMO_URL, noteConcept } from '../fixtures/memo-upstream.ts';
@@ -43,13 +43,17 @@ export default function Mixed() {
 }
 `;
 
+/** The graph the memo upstream and the concept are in. */
+const GRAPH = 'notes';
+const ADD_GRAPH =
+  'mutation($name: String!, $upstreamIds: [ID!]!) { addGraph(input: { name: $name, upstreamIds: $upstreamIds }) { id } }';
 const UPSTREAMS = '{ upstreams { id name url builtIn proxyPath schema { sdl hash } } }';
 const MODULE = 'query($id: ID!) { module(id: $id) { status version errors { message } upstreams { name proxyPath } } }';
 const SAVE_MODULE =
   'mutation($input: SaveModuleInput!) { saveModule(input: $input) { id status errors { message } upstreams { name } } }';
 
 let opened: OpenedDatabase;
-let unified: UnifiedGatewayService;
+let gateways: GraphGateways;
 let base = '';
 let close: () => void = () => {};
 
@@ -82,7 +86,7 @@ async function setNoteConcept(isServed: boolean): Promise<void> {
     const found = await post('/graphql', '{ concept(idOrName: "Note") { id } }');
     await post('/graphql', 'mutation($id: ID!) { removeConcept(id: $id) }', { id: found.body.data.concept.id });
   }
-  await unified.whenIdle();
+  await gateways.whenIdle();
 }
 
 beforeAll(async () => {
@@ -93,14 +97,14 @@ beforeAll(async () => {
     checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: createMemoUpstream().fetch,
   });
-  unified = built.unified;
+  gateways = built.gateways;
   const server = built.app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   close = () => server.close();
 });
 afterAll(async () => {
-  await unified.dispose();
+  await gateways.dispose();
   close();
   await opened.close();
 });
@@ -129,10 +133,12 @@ describe('the unified upstream', () => {
     await post('/graphql', 'mutation($input: AddUpstreamInput!) { addUpstream(input: $input) { id } }', {
       input: { name: MEMO_UPSTREAM, url: MEMO_URL, headers: [] },
     });
-    unified.start();
+    await post('/graphql', ADD_GRAPH, { name: GRAPH, upstreamIds: [MEMO_UPSTREAM] });
+    gateways.start();
     await setNoteConcept(true);
     const { body } = await post('/graphql', UPSTREAMS);
-    const [listed, memo] = body.data.upstreams;
+    const [listed, graph, memo] = body.data.upstreams;
+    expect(graph).toMatchObject({ name: GRAPH, url: `/unified/${GRAPH}/graphql`, builtIn: true });
     expect(memo).toMatchObject({ name: MEMO_UPSTREAM, builtIn: false });
     const introspected = await post('/unified/graphql', getIntrospectionQuery({ descriptions: true }));
     const served = printSchema(buildClientSchema(introspected.body.data as IntrospectionQuery));
@@ -163,12 +169,13 @@ describe('the unified upstream', () => {
     const { body } = await post('/graphql', UPSTREAMS);
     expect(body.data.upstreams.map((upstream: { name: string }) => upstream.name)).toEqual([
       UNIFIED_UPSTREAM_NAME,
+      GRAPH,
       MEMO_UPSTREAM,
     ]);
   });
 
   it('is never composed into itself', () => {
-    expect(unified.status().sources.map((source) => source.name)).not.toContain(UNIFIED_UPSTREAM_NAME);
+    expect(gateways.status(null).sources.map((source) => source.name)).not.toContain(UNIFIED_UPSTREAM_NAME);
   });
 
   it('takes a module written against it', async () => {
@@ -238,8 +245,8 @@ describe('the unified upstream', () => {
   });
 
   it('leaves its modules alone when a recompose serves the same schema', async () => {
-    unified.requestRecompose('test');
-    await unified.whenIdle();
+    gateways.unified.requestRecompose('test');
+    await gateways.whenIdle();
     const { body } = await post('/graphql', MODULE, { id: moduleId });
     expect(body.data.module).toMatchObject({ status: 'READY', version: 3 });
   });

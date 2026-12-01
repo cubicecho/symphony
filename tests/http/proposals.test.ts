@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { sql } from 'drizzle-orm';
 import { ErrorCode } from '../../server/core/errors.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
-import type { UnifiedGatewayService } from '../../server/gateway/unified-service.ts';
+import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
 import { createApp } from '../../server/http/app.ts';
 import { openTestDatabase } from '../db.ts';
 import {
@@ -15,7 +15,7 @@ import {
 } from '../fixtures/proposal-upstreams.ts';
 
 let opened: OpenedDatabase;
-let unified: UnifiedGatewayService;
+let gateways: GraphGateways;
 let base = '';
 let close: () => void = () => {};
 
@@ -47,7 +47,7 @@ beforeAll(async () => {
     checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: createProposalUpstreams().fetch,
   });
-  unified = built.unified;
+  gateways = built.gateways;
   const server = built.app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -57,11 +57,15 @@ beforeAll(async () => {
       input: { name, url: proposalUpstreamUrl(name), headers: [] },
     });
   }
-  unified.start();
-  await unified.whenIdle();
+  const upstreamIds = PROPOSAL_SDLS.map(([name]) => name);
+  await post('/graphql', 'mutation($ids: [ID!]!) { addGraph(input: { name: "stock", upstreamIds: $ids }) { id } }', {
+    ids: upstreamIds,
+  });
+  gateways.start();
+  await gateways.whenIdle();
 });
 afterAll(async () => {
-  await unified.dispose();
+  await gateways.dispose();
   close();
   await opened.close();
 });
@@ -144,7 +148,7 @@ describe('concept proposals over the admin API', () => {
       status: 'ACCEPTED',
       concept: { name: 'Widget', servable: true },
     });
-    await unified.whenIdle();
+    await gateways.whenIdle();
     const status = await post('/graphql', '{ unifiedStatus { state problems { message } lastError { message } } }');
     expect(status.data.unifiedStatus).toMatchObject({ state: 'READY', lastError: null });
     const served = await post('/unified/graphql', '{ concepts }');

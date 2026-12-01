@@ -14,6 +14,10 @@ fragment ConceptDraftFields on ConceptDraft {
 
 fragment ConceptProposalFields on ConceptProposal {
   id
+  graph {
+    id
+    name
+  }
   name
   definition
   status
@@ -48,8 +52,8 @@ query ProposeConcepts($upstreams: [String!]) {
   }
 }
 
-query ConceptProposals($status: ConceptProposalStatus) {
-  conceptProposals(status: $status) {
+query ConceptProposals($status: ConceptProposalStatus, $graph: String) {
+  conceptProposals(status: $status, graph: $graph) {
     ...ConceptProposalFields
   }
 }
@@ -60,8 +64,14 @@ query ConceptProposal($id: ID!) {
   }
 }
 
-mutation SubmitConceptProposal($definition: JSON!, $id: ID, $note: String, $source: ConceptProposalSource) {
-  submitConceptProposal(definition: $definition, id: $id, note: $note, source: $source) {
+mutation SubmitConceptProposal(
+  $definition: JSON!
+  $id: ID
+  $note: String
+  $source: ConceptProposalSource
+  $graph: String
+) {
+  submitConceptProposal(definition: $definition, id: $id, note: $note, source: $source, graph: $graph) {
     ...ConceptProposalFields
   }
 }

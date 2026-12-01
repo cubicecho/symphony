@@ -30,8 +30,10 @@ export interface Upstream {
   headers: StoredHeader[];
   /** Null until an introspection succeeds. */
   schema: CachedSchema | null;
-  /** True for one Symphony provides itself (the unified API), which can't be edited, refreshed or removed. */
+  /** True for one Symphony provides itself (the unified API, or a graph), which can't be edited, refreshed or removed here. */
   builtIn?: boolean;
+  /** When it was added; absent for the unified API. */
+  createdAt?: Date;
   /** The LAN discovery key it was added from, or null (or absent) for one added by hand. */
   discoveredKey?: string | null;
 }
@@ -287,9 +289,77 @@ export interface ComponentCatalog {
   docs(name: string): Promise<string | null>;
 }
 
+/** Some of the upstreams, composed with their own concepts into one API. */
+export interface Graph {
+  id: string;
+  /** A slug: it is in the graph's endpoint, and modules name the graph by it. */
+  name: string;
+  /** The upstreams in it. One upstream may be in several graphs. */
+  upstreamIds: string[];
+  createdAt: Date;
+}
+
+/** What adding or changing a graph takes. */
+export interface GraphInput {
+  name: string;
+  /** The upstreams in it, by id or name. */
+  upstreams: readonly string[];
+}
+
+/** What happened to a graph. */
+export const GraphChange = {
+  Added: 'added',
+  Updated: 'updated',
+  Removed: 'removed',
+} as const;
+export type GraphChange = (typeof GraphChange)[keyof typeof GraphChange];
+
+/** One change to a graph, told to whoever follows them once the write is done. */
+export interface GraphEvent {
+  change: GraphChange;
+  id: string;
+  /** Its name now. */
+  name: string;
+  /** Its name before the change: differs from `name` only when an update renamed it. */
+  previousName: string;
+}
+
+/** The graphs people group upstreams in. */
+export interface GraphService {
+  /** Every graph, oldest first. */
+  list(): Promise<Graph[]>;
+  /**
+   * Finds one graph.
+   *
+   * @param idOrName - Its id or its name.
+   * @returns The graph, or null.
+   */
+  find(idOrName: string): Promise<Graph | null>;
+  /**
+   * Finds the graph a caller means.
+   *
+   * @param [idOrName] - Its id or its name. Left out, the only graph there is.
+   * @returns The graph.
+   * @throws NOT_FOUND for an unknown one, BAD_USER_INPUT when it is left out and there is not exactly one graph.
+   */
+  resolve(idOrName?: string): Promise<Graph>;
+  /** @throws BAD_USER_INPUT for a bad name, NOT_FOUND for an unknown upstream, CONFLICT for a name in use. */
+  add(input: GraphInput): Promise<Graph>;
+  /** Replaces a graph's name and upstreams. @throws As `add`, and NOT_FOUND. */
+  update(id: string, input: GraphInput): Promise<Graph>;
+  /**
+   * Deletes a graph with its concepts, proposals and wiring. Its upstreams stay.
+   *
+   * @returns False when there was no such graph.
+   * @throws CONFLICT while modules are written against it.
+   */
+  remove(id: string): Promise<boolean>;
+}
+
 /** A stored concept, checked against its members' schemas as they are now. */
 export interface ConceptRecord {
   id: string;
+  graphId: string;
   name: string;
   /** The definition as it was submitted. */
   definition: unknown;
@@ -301,28 +371,35 @@ export interface ConceptRecord {
   updatedAt: Date;
 }
 
-/** The concepts the unified gateway serves, stored as data. */
+/** The concepts the graphs serve, stored as data. */
 export interface ConceptService {
-  /** Every concept, by name, the broken ones included. */
-  list(): Promise<ConceptRecord[]>;
+  /**
+   * Every concept, by name, the broken ones included.
+   *
+   * @param [graphId] - Only this graph's.
+   */
+  list(graphId?: string): Promise<ConceptRecord[]>;
   /**
    * Finds one concept.
    *
    * @param idOrName - Its id or its name.
+   * @param [graphId] - The graph to look in. Left out, every graph.
    * @returns The concept with its current problems, or null.
+   * @throws BAD_USER_INPUT for a name several graphs have, when no graph is given.
    */
-  find(idOrName: string): Promise<ConceptRecord | null>;
+  find(idOrName: string, graphId?: string): Promise<ConceptRecord | null>;
   /**
-   * Stores a concept, replacing the one with the same name.
+   * Stores a concept in a graph, replacing the one with the same name there.
    *
+   * @param graphId - The graph.
    * @param definition - The concept, as JSON.
    * @returns The stored concept, with no problems.
    * @throws BAD_USER_INPUT with `extensions.problems` (ConceptProblem[]) when it does not parse or does not fit its
-   * members' schemas, including members that are no upstream or have no cached schema.
+   * members' schemas, including members that are not in the graph or have no cached schema.
    */
-  save(definition: unknown): Promise<ConceptRecord>;
+  save(graphId: string, definition: unknown): Promise<ConceptRecord>;
   /** @returns False when there was no such concept. */
-  remove(idOrName: string): Promise<boolean>;
+  remove(id: string): Promise<boolean>;
 }
 
 /** Where a concept proposal is: waiting for a person, or decided. */
@@ -360,6 +437,8 @@ export interface ConceptProposalsFound {
 /** A stored concept proposal. */
 export interface ConceptProposalRecord {
   id: string;
+  /** The graph accepting it saves the concept in. */
+  graphId: string;
   /** The definition's name, or empty when it has none. */
   name: string;
   /** The definition as it was submitted. */
@@ -379,6 +458,8 @@ export interface ConceptProposalRecord {
 
 /** What submitting a concept proposal takes. */
 export interface SubmitProposalInput {
+  /** The graph it is for, by id or name. Left out, a revised proposal keeps its own, and a new one is for the only graph. */
+  graph?: string;
   /** The concept, as JSON. */
   definition: unknown;
   /** A pending proposal's id, to revise it. Left out to make a new one. */
@@ -392,21 +473,24 @@ export interface ConceptProposalService {
   /**
    * Drafts concepts from the upstreams' cached schemas, without storing anything.
    *
-   * @param [upstreams] - Only these upstreams' names; every upstream with a cached schema when left out.
-   * @throws NOT_FOUND for a name that is no upstream, BAD_USER_INPUT for one with no cached schema.
+   * @param [options] - Which upstreams to draft from.
+   * @param [options.graphId] - Only this graph's upstreams; every upstream when left out.
+   * @param [options.upstreams] - Only these upstreams' names; every one with a cached schema when left out.
+   * @throws NOT_FOUND for a name that is no such upstream, BAD_USER_INPUT for one with no cached schema.
    */
-  propose(upstreams?: readonly string[]): Promise<ConceptProposalsFound>;
-  /** Every proposal, newest first, or only those with one status. */
-  list(status?: ProposalStatus): Promise<ConceptProposalRecord[]>;
+  propose(options?: { graphId?: string; upstreams?: readonly string[] }): Promise<ConceptProposalsFound>;
+  /** Every proposal, newest first, or only those with one status, or in one graph. */
+  list(filter?: { status?: ProposalStatus; graphId?: string }): Promise<ConceptProposalRecord[]>;
   find(id: string): Promise<ConceptProposalRecord | null>;
   /**
    * Checks a definition and stores it as a pending proposal, problems and all.
    *
-   * @throws NOT_FOUND for an unknown id, CONFLICT when that proposal is no longer pending.
+   * @throws NOT_FOUND for an unknown id or graph, CONFLICT when that proposal is no longer pending, BAD_USER_INPUT when
+   * the graph has to be named.
    */
   submit(input: SubmitProposalInput): Promise<ConceptProposalRecord>;
   /**
-   * Saves a pending proposal as a concept, which recomposes the unified API, and marks it accepted.
+   * Saves a pending proposal as a concept, which recomposes its graph, and marks it accepted.
    *
    * @throws NOT_FOUND, CONFLICT when it is not pending, BAD_USER_INPUT with `extensions.problems` when the concept
    * service refuses it.
@@ -420,8 +504,12 @@ export interface ConceptProposalService {
   reject(id: string, reason?: string): Promise<ConceptProposalRecord>;
 }
 
-/** Something the unified gateway is composed from changed: a concept or a wiring override. */
+/** Which API is meant: a graph's id, or null for the unified API. */
+export type GraphScope = string | null;
+
+/** Something a graph or the unified API is composed from changed: a concept or a wiring override. */
 export interface SourcesChange {
+  scope: GraphScope;
   /** For the log, e.g. `concept Team saved`. */
   reason: string;
 }
@@ -434,31 +522,33 @@ export interface WiringState {
   conflicts: FieldConflict[];
 }
 
-/** The generated wiring of the servable concepts, with users' overrides applied. */
+/** The generated wiring of each graph and of the unified API, with users' overrides applied. */
 export interface WiringService {
-  /** The effective wiring of every source that has any. */
-  effective(): Promise<WiringState>;
+  /** The effective wiring of every source in the scope that has any. */
+  effective(scope: GraphScope): Promise<WiringState>;
   /**
    * One source's effective wiring.
    *
-   * @param source - An upstream's name, or the concept subgraph's.
+   * @param scope - The graph, or the unified API.
+   * @param source - The name of an upstream, the concept subgraph, or (in the unified API) a graph.
    * @returns Its wiring, or null when nothing generates or overrides it.
    */
-  find(source: string): Promise<EffectiveWiring | null>;
+  find(scope: GraphScope, source: string): Promise<EffectiveWiring | null>;
   /**
-   * Stores a source's override, replacing any earlier one.
+   * Stores a source's override in the scope, replacing any earlier one.
    *
-   * @param source - An upstream's name, or the concept subgraph's.
+   * @param scope - The graph, or the unified API.
+   * @param source - As in `find`.
    * @param override - The override, as JSON; its `upstream` may be left out.
    * @returns The source's effective wiring.
-   * @throws NOT_FOUND for an unknown source, BAD_USER_INPUT for an override of the wrong shape.
+   * @throws NOT_FOUND for a source the scope does not have, BAD_USER_INPUT for an override of the wrong shape.
    */
-  setOverride(source: string, override: unknown): Promise<EffectiveWiring>;
-  /** @returns False when the source had no override. */
-  clearOverride(source: string): Promise<boolean>;
+  setOverride(scope: GraphScope, source: string, override: unknown): Promise<EffectiveWiring>;
+  /** @returns False when the source had no override in the scope. */
+  clearOverride(scope: GraphScope, source: string): Promise<boolean>;
 }
 
-/** Where the unified gateway is. */
+/** Where a graph, or the unified API, is. */
 export const UnifiedState = {
   /** No composition has finished yet. */
   Starting: 'starting',
@@ -469,7 +559,7 @@ export const UnifiedState = {
 } as const;
 export type UnifiedState = (typeof UnifiedState)[keyof typeof UnifiedState];
 
-/** Which part of the unified API a problem is about. */
+/** Which part of a graph or the unified API a problem is about. */
 export const UnifiedProblemKind = {
   Concept: 'concept',
   Wiring: 'wiring',
@@ -501,12 +591,12 @@ export interface UnifiedError {
 
 /** One source of the served supergraph. */
 export interface UnifiedSource {
-  /** The upstream's name, or the concept subgraph's. */
+  /** The name of the upstream, the concept subgraph or (in the unified API) the graph. */
   name: string;
   kind: Source['kind'];
 }
 
-/** What the unified gateway serves, and how its last compositions went. */
+/** What a graph or the unified API serves, and how its last compositions went. */
 export interface UnifiedStatus {
   state: UnifiedState;
   /** When the served supergraph was composed; null before the first success. */
@@ -521,9 +611,15 @@ export interface UnifiedStatus {
   lastError: UnifiedError | null;
 }
 
-/** The unified gateway, as the admin API sees it. */
+/** The served graphs and the unified API, as the admin API sees them. */
 export interface UnifiedService {
-  status(): UnifiedStatus;
+  /**
+   * How one of them is doing.
+   *
+   * @param scope - The graph, or the unified API.
+   * @returns Its status: starting for a graph that is not served yet.
+   */
+  status(scope: GraphScope): UnifiedStatus;
 }
 
 /** Everything a request can reach. */
@@ -587,6 +683,7 @@ export interface Services {
   modules: ModuleService;
   pages: PageService;
   catalog: ComponentCatalog;
+  graphs: GraphService;
   concepts: ConceptService;
   conceptProposals: ConceptProposalService;
   wiring: WiringService;

@@ -1,7 +1,21 @@
 // Symphony's tables: the upstream APIs it wraps and their cached schemas, the modules written against
-// them, the pages modules are placed on, and the concepts and wiring the unified gateway is composed from.
+// them, the pages modules are placed on, the graphs upstreams are grouped in, and the concepts and wiring each graph
+// is composed from.
+import { randomUUIDv7 } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import type { ConceptProblem } from '../concepts/validate.ts';
 import type { WiringOverride } from '../gateway/wiring.ts';
 
@@ -90,32 +104,78 @@ export const moduleUpstreams = pgTable(
 );
 
 /**
- * A concept: one entity read and written across its member upstreams. The definition is kept as submitted,
- * so a concept an upstream's schema change has broken stays visible with its problems.
+ * A graph: some of the upstreams, composed with their own concepts into one API. The unified API is composed from
+ * the graphs, oldest first, and the upstreams in none of them.
  */
-export const concepts = pgTable('concepts', {
-  id: uuid('id').primaryKey().defaultRandom(),
+export const graphs = pgTable('graphs', {
+  id: uuid('id')
+    .primaryKey()
+    .$defaultFn(() => randomUUIDv7()),
   name: text('name').notNull().unique(),
-  definition: jsonb('definition').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
 });
 
+/** The upstreams in each graph. One upstream may be in several. */
+export const graphUpstreams = pgTable(
+  'graph_upstreams',
+  {
+    graphId: uuid('graph_id')
+      .notNull()
+      .references(() => graphs.id, { onDelete: 'cascade' }),
+    upstreamId: uuid('upstream_id')
+      .notNull()
+      .references(() => upstreams.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.graphId, table.upstreamId] }),
+    index('ix_graph_upstreams_upstream').on(table.upstreamId),
+  ],
+);
+
 /**
- * A user's edit to one source's wiring, keyed by the source's name: an upstream's, or the concept subgraph's.
- * It follows its upstream through a rename and goes when the upstream is removed (gateway/wiring-service.ts).
+ * A concept: one entity read and written across its member upstreams, which are all in its graph. The definition is
+ * kept as submitted, so a concept an upstream's schema change has broken stays visible with its problems.
  */
-export const wiringOverrides = pgTable('wiring_overrides', {
-  source: text('source').primaryKey(),
-  override: jsonb('override').$type<WiringOverride>().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-});
+export const concepts = pgTable(
+  'concepts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    graphId: uuid('graph_id')
+      .notNull()
+      .references(() => graphs.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    definition: jsonb('definition').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [unique('uq_concepts_graph_name').on(table.graphId, table.name)],
+);
+
+/**
+ * A user's edit to one source's wiring in one graph, or in the unified API (no graph), by the source's name: an
+ * upstream's, the concept subgraph's, or in the unified API a graph's. It follows its source through a rename and
+ * goes when the source is removed (gateway/wiring-service.ts).
+ */
+export const wiringOverrides = pgTable(
+  'wiring_overrides',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => randomUUIDv7()),
+    /** Null for the unified API's own wiring. */
+    graphId: uuid('graph_id').references(() => graphs.id, { onDelete: 'cascade' }),
+    source: text('source').notNull(),
+    override: jsonb('override').$type<WiringOverride>().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [unique('uq_wiring_overrides_graph_source').on(table.graphId, table.source).nullsNotDistinct()],
+);
 
 /** A page of modules. */
 export const pages = pgTable('pages', {
@@ -151,6 +211,10 @@ export const conceptProposals = pgTable(
   'concept_proposals',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    /** The graph accepting it saves the concept in. */
+    graphId: uuid('graph_id')
+      .notNull()
+      .references(() => graphs.id, { onDelete: 'cascade' }),
     /** The definition's name, or empty when it has none. */
     name: text('name').notNull(),
     definition: jsonb('definition').notNull(),

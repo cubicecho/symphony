@@ -116,7 +116,7 @@ export function unsureReasonCount(reasons: readonly ProposalReason[]): number {
 /** An upstream, as far as choosing what to draft from needs it. */
 export interface ProposableUpstream {
   name: string;
-  /** The built-in unified API, which is made of concepts rather than a source of them. */
+  /** The unified API or a graph, which are made of concepts rather than a source of them. */
   builtIn: boolean;
   /** Null until its schema has been fetched. */
   schema: unknown;
@@ -132,7 +132,7 @@ export interface UpstreamChoice {
 
 /**
  * Sorts the stored upstreams into those concepts can be drafted from and those without a schema yet, leaving out the
- * built-in unified API.
+ * built-in ones.
  *
  * @param upstreams - Every upstream.
  * @returns Their names, split.

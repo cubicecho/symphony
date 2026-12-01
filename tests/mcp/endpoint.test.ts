@@ -8,7 +8,7 @@ import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HTTP_DEFAULTS } from '../../server/core/defaults.ts';
 import { createMcpHandler } from '../../server/mcp/endpoint.ts';
-import { BROKEN_MARKER, createFakeServices, FAKE_ERROR, FAKE_UPSTREAM } from './fake-services.ts';
+import { BROKEN_MARKER, createFakeServices, FAKE_ERROR, FAKE_GRAPH, FAKE_UPSTREAM } from './fake-services.ts';
 
 const KEY = 'test-key';
 
@@ -119,6 +119,7 @@ describe('/mcp', () => {
         'get_module',
         'list_concepts',
         'get_concept',
+        'list_graphs',
         'save_concept',
         'remove_concept',
         'get_wiring',
@@ -320,6 +321,20 @@ describe('/mcp', () => {
     expect(textOf(missing)).toContain('Note');
     const removed = await client.callTool({ name: 'remove_concept', arguments: { concept: 'Note' } });
     expect(JSON.parse(textOf(removed))).toEqual({ removed: 'Note' });
+  });
+
+  it('lists graphs, and takes one by name in the tools that read one', async () => {
+    const [row] = JSON.parse(textOf(await client.callTool({ name: 'list_graphs', arguments: {} })));
+    expect(row).toMatchObject({
+      name: FAKE_GRAPH,
+      endpoint: `/unified/${FAKE_GRAPH}/graphql`,
+      upstreams: [FAKE_UPSTREAM, 'empty'],
+      state: 'starting',
+    });
+    const status = textOf(await client.callTool({ name: 'get_unified_status', arguments: { graph: FAKE_GRAPH } }));
+    expect(JSON.parse(status).endpoint).toBe(`/unified/${FAKE_GRAPH}/graphql`);
+    const unknown = await client.callTool({ name: 'list_concepts', arguments: { graph: 'nope' } });
+    expect(unknown.isError).toBe(true);
   });
 
   it('reads the wiring and the unified status', async () => {

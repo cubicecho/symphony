@@ -1,3 +1,4 @@
+import type { UseQueryResult } from '@tanstack/react-query';
 import { CardLayout } from '@/components/card-layout';
 import { List } from '@/components/list';
 import { ListItem } from '@/components/list-item';
@@ -10,9 +11,9 @@ import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { RefreshCw } from '@/components/ui/icons';
 import { ExternalLink } from '@/core/app-icons';
+import type { ComposedStatus } from '@/graphs/use-graphs';
 import { formatCount, formatDateTime } from '@/lib/format';
 import { placeOf } from './concept-summary.ts';
-import { type UnifiedStatus, useUnifiedStatus } from './use-concepts.ts';
 
 /** A badge's colour, by name. */
 type BadgeVariant = 'positive-soft' | 'warning-soft' | 'destructive-soft' | 'info-soft';
@@ -31,28 +32,28 @@ const PROBLEM_KINDS: Readonly<Record<string, string>> = {
   SOURCE: 'Source',
 };
 
-/** One problem with the unified API. */
-export type UnifiedProblem = UnifiedStatus['problems'][number];
+/** One problem with a composed API. */
+export type ComposedProblem = ComposedStatus['problems'][number];
 
-interface UnifiedStateBadgeProps {
+interface ComposedStateBadgeProps {
   /** The state as the API sends it; a state this app does not know is shown as sent. */
   state: string;
 }
 
-/** The unified API's state as a soft badge. */
-export function UnifiedStateBadge({ state }: UnifiedStateBadgeProps) {
+/** A composed API's state as a soft badge. */
+export function ComposedStateBadge({ state }: ComposedStateBadgeProps) {
   const badge = STATE_BADGES[state];
   return badge === undefined ? <Badge>{state}</Badge> : <Badge variant={badge.variant}>{badge.label}</Badge>;
 }
 
-interface UnifiedProblemListProps {
-  problems: readonly UnifiedProblem[];
+interface ComposedProblemListProps {
+  problems: readonly ComposedProblem[];
   /** What the list is, for a screen reader. */
   label: string;
 }
 
-/** Problems with the unified API, each with its kind, where it is and what it says. */
-export function UnifiedProblemList({ problems, label }: UnifiedProblemListProps) {
+/** Problems with a composed API, each with its kind, where it is and what it says. */
+export function ComposedProblemList({ problems, label }: ComposedProblemListProps) {
   return (
     <List
       label={label}
@@ -83,7 +84,7 @@ export function UnifiedProblemList({ problems, label }: UnifiedProblemListProps)
 }
 
 interface CompositionErrorProps {
-  error: NonNullable<UnifiedStatus['lastError']>;
+  error: NonNullable<ComposedStatus['lastError']>;
   /** Whether a supergraph is still served from an earlier composition. */
   isServing: boolean;
 }
@@ -97,7 +98,7 @@ function CompositionError({ error, isServing }: CompositionErrorProps) {
       description={
         <>
           <span className="block">
-            {isServing ? 'The unified API keeps serving what it composed before. ' : ''}
+            {isServing ? 'What was composed before is still served. ' : ''}
             {error.message}
           </span>
           {error.issues.length === 0 ? null : (
@@ -117,26 +118,34 @@ function CompositionError({ error, isServing }: CompositionErrorProps) {
   );
 }
 
+interface ComposedStatusCardProps {
+  /** What is composed. */
+  title: string;
+  description: string;
+  /** Where the status is read, for its loading state and Refresh. */
+  query: UseQueryResult;
+  /** The status, once it has loaded. */
+  status: ComposedStatus | undefined;
+}
+
 /**
- * The unified API at a glance: whether it is serving, where, which sources it is composed from, what was left out
- * and the last failure.
+ * A graph, or the unified API, at a glance: whether it is serving, where, which sources it is composed from, what was
+ * left out and the last failure.
  */
-export function UnifiedStatusCard() {
-  const query = useUnifiedStatus();
-  const status = query.data;
+export function ComposedStatusCard({ title, description, query, status }: ComposedStatusCardProps) {
   const endpointUrl = status === undefined ? '' : new URL(status.endpoint, window.location.origin).toString();
 
   return (
     <CardLayout
-      title="Unified API"
-      description="Every upstream and the servable concepts, composed into one GraphQL endpoint."
+      title={title}
+      description={description}
       actionSlot={
         <>
-          {status === undefined ? null : <UnifiedStateBadge state={status.state} />}
+          {status === undefined ? null : <ComposedStateBadge state={status.state} />}
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Refresh the unified API's status"
+            aria-label={`Refresh the status of ${title}`}
             iconSlot={<RefreshCw />}
             loading={query.isFetching}
             onClick={() => void query.refetch()}
@@ -145,7 +154,7 @@ export function UnifiedStatusCard() {
       }
       contentSlot={
         status === undefined ? (
-          <LoadState query={query} what="the unified API's status" record={status} notFoundLabel="No status" />
+          <LoadState query={query} what="the status" record={status} notFoundLabel="No status" />
         ) : (
           <div className="grid gap-4">
             <PropertyList
@@ -180,7 +189,7 @@ export function UnifiedStatusCard() {
                     ) : (
                       <span className="flex flex-wrap gap-1">
                         {status.sources.map((source) => (
-                          <Badge key={source.name} variant={source.kind === 'schema' ? 'info-soft' : undefined}>
+                          <Badge key={source.name} variant={source.kind === 'graphql' ? undefined : 'info-soft'}>
                             {source.name}
                           </Badge>
                         ))}
@@ -199,7 +208,7 @@ export function UnifiedStatusCard() {
                 level={3}
                 title={`Left out (${status.problems.length})`}
                 description="What the last composition could not include. Fix it, and the next save composes it in."
-                contentSlot={<UnifiedProblemList problems={status.problems} label="Problems with the unified API" />}
+                contentSlot={<ComposedProblemList problems={status.problems} label={`Problems with ${title}`} />}
               />
             )}
           </div>

@@ -25,7 +25,7 @@ export interface WiringParts {
 /** One source's wiring, as the admin API sends it. */
 export interface SourceWiringData extends WiringParts {
   source: string;
-  /** Null when no concept generates wiring for this source. */
+  /** Null when nothing generates wiring for this source. */
   generated: WiringParts | null;
   /** The stored override as JSON; null when there is none. */
   override: unknown;

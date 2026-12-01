@@ -36,7 +36,7 @@ export const TYPE_DEFS = /* GraphQL */ `
     schema: UpstreamSchema
     "Where the browser sends this upstream's queries."
     proxyPath: String!
-    "True for the built-in unified API (named unified): its schema is the composed one, and it can't be edited, refreshed or deleted."
+    "True for the built-in unified API (named unified) and the graphs: the schema is the composed one, and it can't be edited, refreshed or deleted here."
     builtIn: Boolean!
     "The LAN discovery key it was added from, while it follows that API's URL. Null for one added by hand, or once its URL was changed by hand."
     discoveredKey: String
@@ -217,13 +217,33 @@ export const TYPE_DEFS = /* GraphQL */ `
     message: String!
   }
 
-  "One entity read and written across several upstreams, stored as data and served by the unified API."
+  "Some of the upstreams, composed with their own concepts into one API. Modules can be written against it by name."
+  type Graph {
+    id: ID!
+    "A slug: lowercase letters, digits and dashes."
+    name: String!
+    "Where it is served."
+    endpoint: String!
+    "The upstreams in it. One upstream may be in several graphs; one in any graph reaches the unified API through it."
+    upstreams: [Upstream!]!
+    status: UnifiedStatus!
+    "ISO 8601."
+    createdAt: String!
+  }
+
+  input GraphInput {
+    name: String!
+    upstreamIds: [ID!]!
+  }
+
+  "One entity read and written across several upstreams of a graph, stored as data and served by the graph."
   type Concept {
     id: ID!
+    graph: Graph!
     name: String!
     "The definition as it was saved."
     definition: JSON!
-    "True when it has no problems, so the unified API serves it."
+    "True when it has no problems, so its graph serves it."
     servable: Boolean!
     "Checked against the members' schemas as they are now: an upstream change can break a saved concept."
     problems: [ConceptProblem!]!
@@ -274,13 +294,13 @@ export const TYPE_DEFS = /* GraphQL */ `
     origin: WiringOrigin!
   }
 
-  "A source's wiring as the unified API composes it: the generated wiring with the user's override applied."
+  "A source's wiring as a graph, or the unified API, composes it: the generated wiring with the user's override applied."
   type SourceWiring {
-    "An upstream's name, or symphony_concepts for the concept subgraph."
+    "An upstream's name, symphony_concepts for the concept subgraph, or (in the unified API) a graph's name."
     source: String!
     renames: WiringRenames!
     mergeKeys: [MergeKey!]!
-    "Null when no concept generates wiring for this source."
+    "Null when nothing generates wiring for this source."
     generated: Wiring
     "The stored override as JSON; null when the source has none."
     override: JSON
@@ -303,7 +323,7 @@ export const TYPE_DEFS = /* GraphQL */ `
     SOURCE
   }
 
-  "Something left out of the unified API, or wrong with what is in it."
+  "Something left out of a graph or the unified API, or wrong with what is in it."
   type UnifiedProblem {
     kind: UnifiedProblemKind!
     "The upstream, or symphony_concepts, it is about."
@@ -332,16 +352,16 @@ export const TYPE_DEFS = /* GraphQL */ `
   }
 
   type UnifiedSource {
-    "The upstream's name, or symphony_concepts."
+    "The upstream's name, symphony_concepts, or (in the unified API) a graph's name."
     name: String!
-    "graphql for an upstream, schema for the concept subgraph."
+    "graphql for an upstream, schema for the concept subgraph, graph for a graph."
     kind: String!
   }
 
-  "The unified API: every upstream and the servable concepts, composed into one GraphQL endpoint."
+  "How one composed API is doing: a graph, or the unified API."
   type UnifiedStatus {
     state: UnifiedState!
-    "Where the unified API is served."
+    "Where it is served."
     endpoint: String!
     "ISO 8601; null before the first successful composition."
     composedAt: String
@@ -363,11 +383,16 @@ export const TYPE_DEFS = /* GraphQL */ `
     pages: [Page!]!
     page(slug: String!): Page
     limits: Limits!
-    "Every concept, the ones that can't be served included."
-    concepts: [Concept!]!
-    concept(idOrName: String!): Concept
-    "The effective wiring of every source that has any."
-    sourceWiring: [SourceWiring!]!
+    "Every graph, oldest first."
+    graphs: [Graph!]!
+    graph(idOrName: String!): Graph
+    "Every concept, the ones that can't be served included, or only one graph's. graph is an id or a name, here and below."
+    concepts(graph: String): [Concept!]!
+    "Refused for a name several graphs have, when graph is left out."
+    concept(idOrName: String!, graph: String): Concept
+    "The effective wiring of every source that has any, in a graph, or in the unified API when graph is left out."
+    sourceWiring(graph: String): [SourceWiring!]!
+    "The unified API: every graph, and the upstreams in none, composed into one GraphQL endpoint."
     unifiedStatus: UnifiedStatus!
     lanDiscovery: LanDiscovery!
   }
@@ -393,11 +418,15 @@ export const TYPE_DEFS = /* GraphQL */ `
     "Moves an item one place earlier (-1) or later (1)."
     moveItem(id: ID!, offset: Int!): Page!
     removeItem(id: ID!): Page!
-    "Stores a concept, replacing the one with the same name. Refused with BAD_USER_INPUT and extensions.problems when it does not fit its members' schemas."
-    saveConcept(definition: JSON!): Concept!
+    addGraph(input: GraphInput!): Graph!
+    updateGraph(id: ID!, input: GraphInput!): Graph!
+    "Deletes a graph with its concepts, proposals and wiring. Its upstreams stay. Refused while modules are written against it."
+    deleteGraph(id: ID!): Boolean!
+    "Stores a concept in a graph, replacing the one with the same name there. graph may be left out while there is only one. Refused with BAD_USER_INPUT and extensions.problems when it does not fit its members' schemas."
+    saveConcept(definition: JSON!, graph: String): Concept!
     removeConcept(id: ID!): Boolean!
-    "Stores a source's wiring override, replacing any earlier one. The override's upstream may be left out."
-    setWiringOverride(source: String!, override: JSON!): SourceWiring!
-    clearWiringOverride(source: String!): Boolean!
+    "Stores a source's wiring override, replacing any earlier one, in a graph, or in the unified API when graph is left out. The override's upstream may be left out."
+    setWiringOverride(source: String!, override: JSON!, graph: String): SourceWiring!
+    clearWiringOverride(source: String!, graph: String): Boolean!
   }
 `;

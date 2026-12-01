@@ -1,0 +1,68 @@
+fragment ComposedStatusFields on UnifiedStatus {
+  state
+  endpoint
+  composedAt
+  sources {
+    name
+    kind
+  }
+  problems {
+    kind
+    source
+    concept
+    operation
+    message
+    line
+    column
+  }
+  lastError {
+    message
+    at
+    issues {
+      message
+      code
+      source
+    }
+  }
+}
+
+fragment GraphFields on Graph {
+  id
+  name
+  endpoint
+  upstreams {
+    id
+    name
+  }
+  status {
+    ...ComposedStatusFields
+  }
+}
+
+query Graphs {
+  graphs {
+    ...GraphFields
+  }
+}
+
+query UnifiedStatus {
+  unifiedStatus {
+    ...ComposedStatusFields
+  }
+}
+
+mutation AddGraph($input: GraphInput!) {
+  addGraph(input: $input) {
+    ...GraphFields
+  }
+}
+
+mutation UpdateGraph($id: ID!, $input: GraphInput!) {
+  updateGraph(id: $id, input: $input) {
+    ...GraphFields
+  }
+}
+
+mutation DeleteGraph($id: ID!) {
+  deleteGraph(id: $id)
+}

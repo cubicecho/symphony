@@ -16,7 +16,7 @@ const INSTRUCTIONS = [
   'Symphony wraps GraphQL APIs (upstreams) and shows React modules written against them on pages.',
   'To write a module: `get_module_contract`, then `list_upstreams` and `get_schema` / `search_schema`, `run_query` to see real data,',
   '`list_components` and `get_component_docs` for the UI, then `submit_module` and resubmit with the returned id until ok is true.',
-  'Concepts merge one entity across upstreams into the unified API: `list_concepts`, `save_concept`, `get_wiring`, `get_unified_status`.',
+  "Graphs group the upstreams that share concepts, and each is an upstream of its own by name: write a module against the smallest graph that has its data (`list_graphs`). Concepts merge one entity across a graph's upstreams: `list_concepts`, `save_concept`, `get_wiring`, `get_unified_status`.",
   'To propose one: `propose_concepts`, refine a draft, then `submit_concept` and resubmit with the returned id until ok is true; a person accepts it.',
 ].join(' ');
 

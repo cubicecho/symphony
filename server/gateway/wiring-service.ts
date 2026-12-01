@@ -1,9 +1,10 @@
 // The wiring the unified gateway composes with: generated from the servable concepts, with users' overrides applied.
 //
-// Overrides are keyed by source name, because that is what wiring names. An upstream's override follows it through
-// a rename (key and `upstream` both) and is deleted when the upstream is, so it never lands on a different upstream
-// that later takes the name. The concept subgraph's override has no upstream row and is only ever cleared by hand.
-import { eq } from 'drizzle-orm';
+// Each graph, and the unified API, has wiring of its own. Overrides are keyed by source name, because that is what
+// wiring names. A source's overrides follow it through a rename (key and `upstream` both) and are deleted when it is,
+// so they never land on a different source that later takes the name. One for a source that has left the scope is
+// kept and not applied. The concept subgraph's override has no row to follow and is only ever cleared by hand.
+import { and, eq, isNull } from 'drizzle-orm';
 import { buildSchema, type GraphQLSchema } from 'graphql';
 import { z } from 'zod';
 import type { Concept } from '../concepts/concept.ts';
@@ -12,10 +13,13 @@ import { badInput, errorMessage, notFound } from '../core/errors.ts';
 import type { EventFeed } from '../core/events.ts';
 import {
   type ConceptService,
+  GraphChange,
+  type GraphEvent,
+  type GraphScope,
   type SourcesChange,
+  type Upstream,
   UpstreamChange,
   type UpstreamEvent,
-  type UpstreamService,
   type WiringService,
   type WiringState,
 } from '../core/services.ts';
@@ -23,11 +27,14 @@ import type { Database } from '../db/client.ts';
 import { wiringOverrides } from '../db/schema.ts';
 import { schemasByName } from './concept-service.ts';
 import { type ConflictSource, findFieldConflicts } from './field-conflicts.ts';
+import { clashWiring } from './name-clashes.ts';
+import type { Scopes } from './scopes.ts';
 import {
   applyWiringOverrides,
   CONCEPT_SOURCE_NAME,
   deriveWiring,
   type EffectiveWiring,
+  type SourceWiring,
   type WiringOverride,
   wiringOverrideSchema,
 } from './wiring.ts';
@@ -36,11 +43,13 @@ import {
 export interface WiringServiceDeps {
   db: Database;
   concepts: ConceptService;
-  upstreams: UpstreamService;
+  scopes: Pick<Scopes, 'upstreamsOf'>;
   /** Told after every override set or cleared. */
   changes?: EventFeed<SourcesChange>;
   /** Followed so overrides move with renames and go with removed upstreams. */
   upstreamEvents?: EventFeed<UpstreamEvent>;
+  /** Followed the same way, for the overrides the unified API has for a graph. */
+  graphEvents?: EventFeed<GraphEvent>;
 }
 
 /** A submitted override: wiring.ts's schema, with `upstream` optional because the source it is set for names it. */
@@ -109,68 +118,120 @@ function conflictSources(
 }
 
 /**
- * Builds the wiring service, and makes overrides follow their upstreams.
+ * Generates the unified API's wiring: the renames that keep clashing names apart.
  *
- * @param deps - The database, concepts, upstreams and feeds.
+ * @param upstreams - Its sources.
+ * @returns The wiring of each source that has any.
+ */
+function unifiedWiring(upstreams: readonly Upstream[]): SourceWiring[] {
+  return clashWiring(
+    upstreams.flatMap(({ name, schema, builtIn, createdAt }) =>
+      schema === null
+        ? []
+        : [{ name, schema: schema.schema, isGraph: builtIn === true, createdAt: createdAt ?? new Date(0) }],
+    ),
+  );
+}
+
+/**
+ * Builds the wiring service, and makes overrides follow their sources.
+ *
+ * @param deps - The database, concepts, scopes and feeds.
  * @returns The service.
  */
 export function createWiringService(deps: WiringServiceDeps): WiringService {
   const { db } = deps;
 
-  const effective = async (): Promise<WiringState> => {
+  const inScope = (scope: GraphScope) =>
+    scope === null ? isNull(wiringOverrides.graphId) : eq(wiringOverrides.graphId, scope);
+
+  /**
+   * Names the sources of a scope: its upstreams, and a graph's concept subgraph. The unified API has no concepts.
+   *
+   * @param scope - The graph, or the unified API.
+   * @param upstreams - The scope's upstreams.
+   * @returns The names.
+   */
+  const sourceNamesOf = (scope: GraphScope, upstreams: readonly Upstream[]): Set<string> =>
+    new Set([...upstreams.map((upstream) => upstream.name), ...(scope === null ? [] : [CONCEPT_SOURCE_NAME])]);
+
+  const effective = async (scope: GraphScope): Promise<WiringState> => {
     const [records, upstreams, rows] = await Promise.all([
-      deps.concepts.list(),
-      deps.upstreams.list(),
-      db.select().from(wiringOverrides).orderBy(wiringOverrides.source),
+      scope === null ? [] : deps.concepts.list(scope),
+      deps.scopes.upstreamsOf(scope),
+      db.select().from(wiringOverrides).where(inScope(scope)).orderBy(wiringOverrides.source),
     ]);
     const servable = records.flatMap((record) =>
       record.concept !== null && record.problems.length === 0 ? [record.concept] : [],
     );
     const schemas = schemasByName(upstreams);
-    const derived = deriveWiring(servable, schemas);
-    const wiring = applyWiringOverrides(
-      derived.wiring,
-      rows.map((row) => row.override),
-    );
+    const derived =
+      scope === null ? { wiring: unifiedWiring(upstreams), problems: [] } : deriveWiring(servable, schemas);
+    const names = sourceNamesOf(scope, upstreams);
+    const overrides = rows.filter((row) => names.has(row.source)).map((row) => row.override);
+    const wiring = applyWiringOverrides(derived.wiring, overrides);
     const conflicts = findFieldConflicts(servable, conflictSources(schemas, servable, wiring));
     return { wiring, problems: derived.problems, conflicts };
   };
 
-  const find = async (source: string) => {
-    const { wiring } = await effective();
+  const find = async (scope: GraphScope, source: string) => {
+    const { wiring } = await effective(scope);
     return wiring.find((one) => one.upstream === source) ?? null;
   };
 
   /**
-   * Refuses a source that is neither an upstream nor the concept subgraph.
+   * Refuses a source the scope does not have.
    *
+   * @param scope - The graph, or the unified API.
    * @param source - The name given.
    * @throws NOT_FOUND.
    */
-  const requireSource = async (source: string): Promise<void> => {
-    const isConceptSource = source === CONCEPT_SOURCE_NAME;
-    const upstream = isConceptSource ? null : await deps.upstreams.find(source);
-    const isKnown = isConceptSource || upstream?.name === source;
-    if (isKnown === false) {
-      throw notFound(`There is no source "${source}": name an upstream, or "${CONCEPT_SOURCE_NAME}" for the concepts.`);
+  const requireSource = async (scope: GraphScope, source: string): Promise<void> => {
+    const names = sourceNamesOf(scope, await deps.scopes.upstreamsOf(scope));
+    if (names.has(source) === false) {
+      throw notFound(`There is no source "${source}" here: name one of ${[...names].join(', ')}.`);
     }
   };
+
+  /**
+   * Moves a renamed source's overrides to its new name, in every scope.
+   *
+   * @param from - Its old name.
+   * @param to - Its new name.
+   */
+  const followRename = async (from: string, to: string): Promise<void> => {
+    const rows = await db.select().from(wiringOverrides).where(eq(wiringOverrides.source, from));
+    if (rows.length === 0) {
+      return;
+    }
+    // A row under the new name can only be a stale one no source owns; the renamed source's own wins.
+    await db.delete(wiringOverrides).where(eq(wiringOverrides.source, to));
+    for (const row of rows) {
+      await db
+        .update(wiringOverrides)
+        .set({ source: to, override: { ...row.override, upstream: to } })
+        .where(eq(wiringOverrides.id, row.id));
+    }
+  };
+
+  const removeOverridesOf = (source: string) => db.delete(wiringOverrides).where(eq(wiringOverrides.source, source));
 
   deps.upstreamEvents?.subscribe(async (event) => {
     const isRename = event.change === UpstreamChange.Updated && event.name !== event.previousName;
     if (isRename) {
-      const [row] = await db.select().from(wiringOverrides).where(eq(wiringOverrides.source, event.previousName));
-      if (row !== undefined) {
-        // A row under the new name can only be a stale one no upstream owns; the renamed upstream's own wins.
-        await db.delete(wiringOverrides).where(eq(wiringOverrides.source, event.name));
-        await db
-          .update(wiringOverrides)
-          .set({ source: event.name, override: { ...row.override, upstream: event.name } })
-          .where(eq(wiringOverrides.source, event.previousName));
-      }
+      await followRename(event.previousName, event.name);
     }
     if (event.change === UpstreamChange.Removed) {
-      await db.delete(wiringOverrides).where(eq(wiringOverrides.source, event.name));
+      await removeOverridesOf(event.name);
+    }
+  });
+  deps.graphEvents?.subscribe(async (event) => {
+    const isRename = event.change === GraphChange.Updated && event.name !== event.previousName;
+    if (isRename) {
+      await followRename(event.previousName, event.name);
+    }
+    if (event.change === GraphChange.Removed) {
+      await removeOverridesOf(event.name);
     }
   });
 
@@ -178,26 +239,32 @@ export function createWiringService(deps: WiringServiceDeps): WiringService {
     effective,
     find,
 
-    setOverride: async (source, value) => {
-      await requireSource(source);
+    setOverride: async (scope, source, value) => {
+      await requireSource(scope, source);
       const override = parseOverride(source, value);
       await db
         .insert(wiringOverrides)
-        .values({ source, override })
-        .onConflictDoUpdate({ target: wiringOverrides.source, set: { override, updatedAt: new Date() } });
-      await deps.changes?.emit({ reason: `wiring override for ${source} set` });
-      const wiring = await find(source);
+        .values({ graphId: scope, source, override })
+        .onConflictDoUpdate({
+          target: [wiringOverrides.graphId, wiringOverrides.source],
+          set: { override, updatedAt: new Date() },
+        });
+      await deps.changes?.emit({ scope, reason: `wiring override for ${source} set` });
+      const wiring = await find(scope, source);
       if (wiring === null) {
         throw new Error(`applyWiringOverrides left out the override for ${source}.`);
       }
       return wiring;
     },
 
-    clearOverride: async (source) => {
-      const removed = await db.delete(wiringOverrides).where(eq(wiringOverrides.source, source)).returning();
+    clearOverride: async (scope, source) => {
+      const removed = await db
+        .delete(wiringOverrides)
+        .where(and(inScope(scope), eq(wiringOverrides.source, source)))
+        .returning();
       const wasSet = removed.length > 0;
       if (wasSet) {
-        await deps.changes?.emit({ reason: `wiring override for ${source} cleared` });
+        await deps.changes?.emit({ scope, reason: `wiring override for ${source} cleared` });
       }
       return wasSet;
     },

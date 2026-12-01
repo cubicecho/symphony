@@ -13,6 +13,9 @@ import { ArrowLeft, Pencil, Sparkles, X } from '@/components/ui/icons';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ToggleChip } from '@/components/ui/toggle-chip';
 import { ProblemAlert } from '@/core/problem-alert';
+import { GraphPicker } from '@/graphs/graph-picker';
+import { NoGraphs } from '@/graphs/no-graphs';
+import { type Graph, useGraphs } from '@/graphs/use-graphs';
 import { messageOf } from '@/lib/error-message';
 import { formatCount } from '@/lib/format';
 import { useUpstreams } from '@/upstreams/use-upstreams';
@@ -42,14 +45,45 @@ interface EditingDraft {
   opened: number;
 }
 
+interface ProposeViewProps {
+  /** The graph to draft for, by name. Left out, or unknown, the oldest. */
+  graphName: string | undefined;
+  onGraphChange: (name: string) => void;
+}
+
+/** The propose screen, once there is a graph to draft for. It starts again for each graph. */
+export function ProposeView({ graphName, onGraphChange }: ProposeViewProps) {
+  const query = useGraphs();
+  const graphs = query.data ?? [];
+  const graph = graphs.find((one) => one.name === graphName) ?? graphs[0];
+  if (graph === undefined) {
+    return (
+      <PageLayout
+        title="Propose concepts"
+        loading={query.isPending}
+        contentSlot={<LoadState query={query} what="your graphs" count={graphs.length} emptySlot={<NoGraphs />} />}
+      />
+    );
+  }
+  return <ProposeForGraph key={graph.id} graph={graph} graphs={graphs} onGraphChange={onGraphChange} />;
+}
+
+interface ProposeForGraphProps {
+  graph: Graph;
+  graphs: readonly Graph[];
+  onGraphChange: (name: string) => void;
+}
+
 /**
- * The propose screen: pick the upstreams, draft concepts from their schemas, review each draft's fields, documents
+ * Proposing for one graph: pick its upstreams, draft concepts from their schemas, review each draft's fields, documents
  * and the reasons behind them, then save it as a proposal as it is, or edit it first.
  */
-export function ProposeView() {
+function ProposeForGraph({ graph, graphs, onGraphChange }: ProposeForGraphProps) {
   const navigate = useNavigate();
   const upstreams = useUpstreams();
-  const choice = upstreamChoiceOf(upstreams.data ?? []);
+  const choice = upstreamChoiceOf(
+    (upstreams.data ?? []).filter((upstream) => graph.upstreams.some((member) => member.id === upstream.id)),
+  );
   // Null until the reader changes it: every upstream with a schema.
   const [chosen, setChosen] = useState<string[] | null>(null);
   const picked = chosen ?? choice.ready;
@@ -74,7 +108,7 @@ export function ProposeView() {
    */
   const saveDraft = (draft: ConceptDraft): void => {
     submit.mutate(
-      { definition: draft.definition, source: 'GENERATED' },
+      { definition: draft.definition, source: 'GENERATED', graph: graph.id },
       {
         onSuccess: (proposal) => setSavedIds((saved) => ({ ...saved, [draft.name]: proposal.id })),
         onError: (error) => setProblem(`Couldn't save ${draft.name}. ${messageOf(error) ?? ''}`.trim()),
@@ -89,7 +123,11 @@ export function ProposeView() {
    * @param definition - The definition as edited.
    */
   const saveEdited = async (draft: ConceptDraft, definition: unknown): Promise<void> => {
-    const proposal = await submit.mutateAsync({ definition, source: draftSourceOf(draft.definition, definition) });
+    const proposal = await submit.mutateAsync({
+      definition,
+      source: draftSourceOf(draft.definition, definition),
+      graph: graph.id,
+    });
     void navigate({ to: '/concepts/proposals/$id', params: { id: proposal.id } });
   };
 
@@ -106,10 +144,8 @@ export function ProposeView() {
             emptySlot={
               <EmptyState
                 compact
-                title="No upstream has a schema to draft from yet."
-                actionSlot={
-                  <Button size="xs" variant="outline" content="Upstreams" linkSlot={<Link to="/upstreams" />} />
-                }
+                title="No upstream of this graph has a schema to draft from yet."
+                actionSlot={<Button size="xs" variant="outline" content="Graphs" linkSlot={<Link to="/graphs" />} />}
               />
             }
           />
@@ -167,12 +203,13 @@ export function ProposeView() {
           size="sm"
           iconSlot={<ArrowLeft />}
           content="Concepts"
-          linkSlot={<Link to="/concepts" />}
+          linkSlot={<Link to="/concepts" search={{ graph: graph.name }} />}
         />
       }
       contentSlot={
         <>
           <ProblemAlert problem={problem} onDismiss={() => setProblem(null)} />
+          <GraphPicker graphs={graphs} value={graph.name} onValueChange={onGraphChange} />
           {upstreamCard}
           {requested === null ? null : (
             <LoadState

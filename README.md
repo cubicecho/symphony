@@ -6,7 +6,8 @@ It builds runtime web UIs over GraphQL APIs that have none of their own.
 - **Upstreams.** Register a GraphQL API: its URL, plus headers kept on the server. Symphony introspects it and caches the schema.
 - **Modules.** A module is one React (TSX) file over one or more upstreams, listed in order. Plain `gql` documents go to the first (the default), and `gql.from('<name>')` documents to another. Agents write them over MCP, and people write them in the web editor.
 - **Checks.** Symphony checks every module (allowed imports, a default export, and GraphQL documents each validated against its own upstream's cached schema), then compiles it with esbuild. Errors come back with line and column, so an agent can fix them and submit again.
-- **The unified upstream.** A built-in upstream named `unified` serves every upstream and concept composed into one API (the schema `/unified/graphql` serves). Modules can be written against it like any other; it can't be edited, refreshed or deleted, and its modules are checked again whenever a recompose changes its schema.
+- **Graphs.** A graph groups upstreams that share concepts, and composes them with its own concepts into one API at `/unified/<name>/graphql`. It is also a built-in upstream by its name, so a module, or an agent writing one, can work against just that graph. One upstream may be in several graphs, and two graphs may each have a concept of the same name.
+- **The unified upstream.** A built-in upstream named `unified` serves every graph, and the upstreams in none, composed into one API (the schema `/unified/graphql` serves). Where two graphs use one name, the older graph keeps it and the newer's is prefixed (`Team` becomes `HomeTeam`, `createTeam` becomes `homeCreateTeam`); to merge an entity across graphs, set a wiring override on them in the unified API. Graphs and `unified` can't be edited, refreshed or deleted as upstreams, and their modules are checked again whenever a recompose changes their schema.
 - **Pages.** People place modules on pages. Modules render live data through Symphony's proxy, which checks each document before it forwards it. The browser never sees an upstream's address or its credentials.
 
 The rules a module follows, and the `symphony` runtime it imports, are in
@@ -33,7 +34,7 @@ claude mcp add --transport http symphony http://<symphony-host>:3000/mcp --heade
 
 Then ask for a module, for example "a module showing recent orders as a table".
 
-**The agent's tools:** `list_upstreams`, `get_schema`, `search_schema`, `run_query`, `list_components`, `get_component_docs`, `get_module_contract`, `check_module`, `submit_module`, `list_modules`, `get_module`.
+**The agent's tools:** `list_upstreams`, `get_schema`, `search_schema`, `run_query`, `list_components`, `get_component_docs`, `get_module_contract`, `check_module`, `submit_module`, `list_modules`, `get_module`, and `list_graphs` with the concept and wiring tools, which take a `graph`. People choose the graphs, in the web app.
 
 **What it does with them:**
 
@@ -43,7 +44,7 @@ Then ask for a module, for example "a module showing recent orders as a table".
 
 You then place the module on a page.
 
-**Concept proposals.** `propose_concepts` drafts concepts from the upstreams' cached schemas: object types in two
+**Concept proposals.** A proposal is for one graph, which all its members are in. `propose_concepts` drafts concepts from the upstreams' cached schemas: object types in two
 or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by
 id. Fields every member has with one scalar type are shared, the rest owned; `createX` / `updateX` / `deleteX`
 become member documents when their arguments map by name. Each draft comes with reasons, a confidence per
@@ -89,7 +90,7 @@ the same trust Symphony already places in the network it listens on.
 
 ## Trust model (Phase 1)
 
-- **Single operator, self-hosted.** The web UI, the admin API at `/graphql` and the unified API at `/unified/graphql` have no sign-in. Only `/mcp` takes a key. Run Symphony on a network you trust.
+- **Single operator, self-hosted.** The web UI, the admin API at `/graphql`, the unified API at `/unified/graphql` and the graphs under `/unified/` have no sign-in. Only `/mcp` takes a key. Run Symphony on a network you trust.
 - **Modules run in the page itself.** There is no iframe sandbox. The compiler only allows the imports listed in the contract, but module code can do anything page script can.
 - **Header secrets.** Header values may say `${env:SYMPHONY_…}`. The reference is stored, and the value is filled in only when a request goes out.
 
@@ -101,8 +102,8 @@ server/   Express + graphql-yoga + drizzle (PGlite in DATA_DIR, or Postgres via 
   modules/    compile pipeline (babel parse → import allowlist → gql validation → esbuild) and storage
   pages/      pages and placed items
   concepts/   concepts as data: validation, the generated concept subgraph and its engine
-  gateway/    the unified API: concept and wiring storage, field conflicts, composition, the hot-swapped gateway at
-              /unified/graphql (docs/spike-gateway.md, "Concepts")
+  gateway/    the graphs and the unified API: graph, concept and wiring storage, field conflicts, name clashes,
+              composition, and the hot-swapped gateways under /unified (docs/spike-gateway.md, "Graphs")
   mcp/        the agents' door (MCP SDK, stateless Streamable HTTP)
   discovery/  the Server Card and AI Catalog entry for /mcp (@cubicecho/mcp-discovery), and GraphQL APIs found on the
               LAN as upstreams (@cubicecho/graphql-mdns-discovery)

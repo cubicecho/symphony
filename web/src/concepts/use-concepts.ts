@@ -9,8 +9,6 @@ import {
   SetWiringOverrideDocument,
   SourceWiringDocument,
   type SourceWiringFieldsFragment,
-  UnifiedStatusDocument,
-  type UnifiedStatusQuery,
 } from '@/__generated__/graphql';
 import { request } from '@/core/gql';
 import type { WiringOverrideInput } from './wiring-rows.ts';
@@ -21,27 +19,23 @@ export type Concept = ConceptFieldsFragment;
 /** One source's effective wiring. */
 export type SourceWiring = SourceWiringFieldsFragment;
 
-/** The unified API's state. */
-export type UnifiedStatus = UnifiedStatusQuery['unifiedStatus'];
-
-/** Every query about concepts, wiring and the unified API starts with this key, so one change refreshes them all. */
+/** Every query about graphs, concepts, wiring and the unified API starts with this key, so one change refreshes them all. */
 export const UNIFIED_KEY = ['unified'] as const;
 const CONCEPTS_KEY = [...UNIFIED_KEY, 'concepts'] as const;
 const WIRING_KEY = [...UNIFIED_KEY, 'wiring'] as const;
-const STATUS_KEY = [...UNIFIED_KEY, 'status'] as const;
-
-/** How often the status is asked again while the gateway is starting, in milliseconds. */
-const STARTING_POLL_MS = 2000;
-/** How often the status is asked again otherwise: a save recomposes in the background. */
-const STATUS_POLL_MS = 10_000;
 
 /**
- * Every concept, the ones that can't be served included.
+ * A graph's concepts, the ones that can't be served included.
  *
- * @returns The query.
+ * @param graph - The graph's id, or undefined while there is none to read.
+ * @returns The query; it waits while graph is undefined.
  */
-export function useConcepts() {
-  return useQuery({ queryKey: CONCEPTS_KEY, queryFn: async () => (await request(ConceptsDocument)).concepts });
+export function useConcepts(graph: string | undefined) {
+  return useQuery({
+    queryKey: [...CONCEPTS_KEY, 'of', graph],
+    queryFn: async () => (await request(ConceptsDocument, { graph })).concepts,
+    enabled: graph !== undefined,
+  });
 }
 
 /**
@@ -52,7 +46,7 @@ export function useConcepts() {
  */
 export function useConcept(idOrName: string) {
   return useQuery({
-    queryKey: [...CONCEPTS_KEY, idOrName],
+    queryKey: [...CONCEPTS_KEY, 'one', idOrName],
     queryFn: async () => (await request(ConceptDocument, { idOrName })).concept,
   });
 }
@@ -60,31 +54,18 @@ export function useConcept(idOrName: string) {
 /**
  * The effective wiring of every source that has any.
  *
+ * @param graph - The graph's id; undefined for the unified API.
  * @returns The query.
  */
-export function useSourceWiring() {
+export function useSourceWiring(graph: string | undefined) {
   return useQuery({
-    queryKey: WIRING_KEY,
-    queryFn: async () => (await request(SourceWiringDocument)).sourceWiring,
+    queryKey: [...WIRING_KEY, graph],
+    queryFn: async () => (await request(SourceWiringDocument, { graph })).sourceWiring,
   });
 }
 
 /**
- * The unified API's state, asked again while it starts and now and then after, since compositions run in the
- * background.
- *
- * @returns The query.
- */
-export function useUnifiedStatus() {
-  return useQuery({
-    queryKey: STATUS_KEY,
-    queryFn: async () => (await request(UnifiedStatusDocument)).unifiedStatus,
-    refetchInterval: (query) => (query.state.data?.state === 'STARTING' ? STARTING_POLL_MS : STATUS_POLL_MS),
-  });
-}
-
-/**
- * Refreshes everything about the unified API after a change to what it is composed from.
+ * Refreshes everything about the graphs and the unified API after a change to what they are composed from.
  *
  * @param client - The query client.
  */
@@ -96,12 +77,13 @@ export function invalidateUnified(client: QueryClient): void {
  * Stores a concept, replacing the one with the same name. A refusal is a `RequestError` whose `extensions.problems`
  * locates what is wrong (`conceptProblemsOf`).
  *
- * @returns The mutation, taking the definition as JSON.
+ * @returns The mutation, taking the definition as JSON and its graph's id.
  */
 export function useSaveConcept() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (definition: unknown) => (await request(SaveConceptDocument, { definition })).saveConcept,
+    mutationFn: async ({ definition, graph }: { definition: unknown; graph: string }) =>
+      (await request(SaveConceptDocument, { definition, graph })).saveConcept,
     onSuccess: () => invalidateUnified(client),
   });
 }
@@ -116,7 +98,9 @@ export function useRemoveConcept() {
   return useMutation({
     mutationFn: async (id: string) => (await request(RemoveConceptDocument, { id })).removeConcept,
     onSuccess: (_removed, id) => {
-      client.setQueryData<Concept[]>(CONCEPTS_KEY, (concepts) => concepts?.filter((concept) => concept.id !== id));
+      client.setQueriesData<Concept[]>({ queryKey: [...CONCEPTS_KEY, 'of'] }, (concepts) =>
+        concepts?.filter((concept) => concept.id !== id),
+      );
       invalidateUnified(client);
     },
   });
@@ -125,13 +109,13 @@ export function useRemoveConcept() {
 /**
  * Stores a source's wiring override, replacing any earlier one.
  *
- * @returns The mutation, taking the source and the override.
+ * @returns The mutation, taking the source, the override and the graph's id (undefined for the unified API).
  */
 export function useSetWiringOverride() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ source, override }: { source: string; override: WiringOverrideInput }) =>
-      (await request(SetWiringOverrideDocument, { source, override })).setWiringOverride,
+    mutationFn: async (input: { source: string; override: WiringOverrideInput; graph: string | undefined }) =>
+      (await request(SetWiringOverrideDocument, input)).setWiringOverride,
     onSuccess: () => invalidateUnified(client),
   });
 }
@@ -139,12 +123,13 @@ export function useSetWiringOverride() {
 /**
  * Drops a source's wiring override, so it is served with the generated wiring alone.
  *
- * @returns The mutation, taking the source.
+ * @returns The mutation, taking the source and the graph's id (undefined for the unified API).
  */
 export function useClearWiringOverride() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (source: string) => (await request(ClearWiringOverrideDocument, { source })).clearWiringOverride,
+    mutationFn: async (input: { source: string; graph: string | undefined }) =>
+      (await request(ClearWiringOverrideDocument, input)).clearWiringOverride,
     onSuccess: () => invalidateUnified(client),
   });
 }

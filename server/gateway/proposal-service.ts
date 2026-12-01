@@ -1,7 +1,7 @@
 // Concept proposals: drafts the proposer makes from the upstreams' schemas, and definitions agents and people
 // submit. A submit is checked like a concept save but stored whatever it finds, so the submitter can revise it by
 // id until it passes; accepting is a person's step, and saves it through the concept service.
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { GraphQLError } from 'graphql';
 import { proposeConcepts } from '../concepts/propose.ts';
 import type { ConceptProblem } from '../concepts/validate.ts';
@@ -12,6 +12,7 @@ import {
   type ConceptProposalService,
   type ConceptRecord,
   type ConceptService,
+  type GraphService,
   ProposalSource,
   ProposalStatus,
   type Upstream,
@@ -20,12 +21,16 @@ import {
 import type { Database } from '../db/client.ts';
 import { conceptProposals } from '../db/schema.ts';
 import { nameOf, readDefinition, schemasByName } from './concept-service.ts';
+import type { Scopes } from './scopes.ts';
 
 /** What the service talks to. */
 export interface ProposalServiceDeps {
   db: Database;
-  /** Where the proposer reads the cached schemas, and submits are checked against. */
+  /** Where the proposer reads the cached schemas of every upstream. */
   upstreams: UpstreamService;
+  /** Where it reads one graph's, and what submits are checked against. */
+  scopes: Pick<Scopes, 'upstreamsOf'>;
+  graphs: Pick<GraphService, 'resolve'>;
   /** What accepting saves through. */
   concepts: ConceptService;
 }
@@ -49,6 +54,7 @@ function toRecord(row: ProposalRow): ConceptProposalRecord {
   }
   return {
     id: row.id,
+    graphId: row.graphId,
     name: row.name,
     definition: row.definition,
     status: status as ProposalStatus,
@@ -65,7 +71,7 @@ function toRecord(row: ProposalRow): ConceptProposalRecord {
 /**
  * Picks the upstreams to propose from.
  *
- * @param all - Every upstream.
+ * @param all - The upstreams to pick from.
  * @param names - The names asked for, or undefined for every upstream with a cached schema.
  * @returns The upstreams.
  * @throws NOT_FOUND for a name that is no upstream, BAD_USER_INPUT for one with no cached schema.
@@ -151,8 +157,9 @@ export function createProposalService(deps: ProposalServiceDeps): ConceptProposa
   };
 
   return {
-    propose: async (names) => {
-      const upstreams = pickUpstreams(await deps.upstreams.list(), names);
+    propose: async ({ graphId, upstreams: names } = {}) => {
+      const all = graphId === undefined ? await deps.upstreams.list() : await deps.scopes.upstreamsOf(graphId);
+      const upstreams = pickUpstreams(all, names);
       const found = proposeConcepts(schemasByName(upstreams));
       return {
         drafts: found.drafts.map((draft) => ({
@@ -163,11 +170,13 @@ export function createProposalService(deps: ProposalServiceDeps): ConceptProposa
       };
     },
 
-    list: async (status) => {
+    list: async ({ status, graphId } = {}) => {
+      const withStatus = status === undefined ? undefined : eq(conceptProposals.status, status);
+      const inGraph = graphId === undefined ? undefined : eq(conceptProposals.graphId, graphId);
       const rows = await db
         .select()
         .from(conceptProposals)
-        .where(status === undefined ? undefined : eq(conceptProposals.status, status))
+        .where(and(withStatus, inGraph))
         .orderBy(desc(conceptProposals.createdAt));
       return rows.map(toRecord);
     },
@@ -178,17 +187,19 @@ export function createProposalService(deps: ProposalServiceDeps): ConceptProposa
     },
 
     submit: async (input) => {
-      const { problems } = readDefinition(input.definition, await deps.upstreams.list());
+      const revised = input.id === undefined ? null : await requirePending(input.id, 'revised');
+      const { id: graphId } = await deps.graphs.resolve(input.graph ?? revised?.graphId);
+      const { problems } = readDefinition(input.definition, await deps.scopes.upstreamsOf(graphId));
       const values = {
+        graphId,
         name: nameOf(input.definition),
         definition: input.definition,
         problems,
         source: input.source,
         note: input.note ?? null,
       };
-      if (input.id !== undefined) {
-        await requirePending(input.id, 'revised');
-        return updateRow(input.id, values);
+      if (revised !== null) {
+        return updateRow(revised.id, values);
       }
       const [row] = await db.insert(conceptProposals).values(values).returning();
       if (row === undefined) {
@@ -202,7 +213,7 @@ export function createProposalService(deps: ProposalServiceDeps): ConceptProposa
       const row = await requirePending(id, 'accepted');
       let concept: ConceptRecord;
       try {
-        concept = await deps.concepts.save(row.definition);
+        concept = await deps.concepts.save(row.graphId, row.definition);
       } catch (error) {
         // An upstream may have changed since the submit: keep what the refusal found, so the proposal shows it.
         const refused = error instanceof GraphQLError ? error.extensions.problems : undefined;

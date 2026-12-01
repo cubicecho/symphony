@@ -360,6 +360,7 @@ export function createUpstreamService(
       url: row.url,
       headers: row.headers,
       discoveredKey: row.discoveredKey,
+      createdAt: row.createdAt,
       schema: schemaRow === undefined ? null : cachedSchemaOf(schemaRow),
     };
   };

@@ -8,28 +8,58 @@ import { PageLayout } from '@/components/page-layout';
 import { Button } from '@/components/ui/button';
 import { GitBranch, Layers, Plus, Sparkles, Trash2 } from '@/components/ui/icons';
 import { ProblemAlert } from '@/core/problem-alert';
+import { GraphPicker } from '@/graphs/graph-picker';
+import { NoGraphs } from '@/graphs/no-graphs';
+import { useGraphs } from '@/graphs/use-graphs';
 import { messageOf } from '@/lib/error-message';
 import { formatCount } from '@/lib/format';
+import { ComposedStatusCard } from './composed-status-card.tsx';
 import { ConceptServableBadge } from './concept-servable-badge.tsx';
 import { summarizeDefinition } from './concept-summary.ts';
 import { ProposalsSection } from './proposals-section.tsx';
 import { RemoveConceptDialog } from './remove-concept-dialog.tsx';
-import { UnifiedStatusCard } from './unified-status-card.tsx';
 import { type Concept, useConcepts, useRemoveConcept } from './use-concepts.ts';
 
-/** The concepts screen: the unified API's state, then every concept, whether it is served, and its problems. */
-export function ConceptsView() {
-  const query = useConcepts();
+interface ConceptsViewProps {
+  /** The graph to show, by name. Left out, or unknown, the oldest. */
+  graphName: string | undefined;
+  onGraphChange: (name: string) => void;
+}
+
+/** The concepts screen: one graph's state, then its concepts, whether each is served, and its problems. */
+export function ConceptsView({ graphName, onGraphChange }: ConceptsViewProps) {
+  const graphsQuery = useGraphs();
+  const graphs = graphsQuery.data ?? [];
+  const graph = graphs.find((one) => one.name === graphName) ?? graphs[0];
+  const query = useConcepts(graph?.id);
   const concepts = query.data ?? [];
   const [problem, setProblem] = useState<string | null>(null);
+  const search = graph === undefined ? {} : { graph: graph.name };
   const newButton = (
-    <Button size="sm" variant="info" iconSlot={<Plus />} content="New concept" linkSlot={<Link to="/concepts/new" />} />
+    <Button
+      size="sm"
+      variant="info"
+      iconSlot={<Plus />}
+      content="New concept"
+      linkSlot={<Link to="/concepts/new" search={search} />}
+    />
   );
+  if (graph === undefined) {
+    return (
+      <PageLayout
+        title="Concepts"
+        loading={graphsQuery.isPending}
+        contentSlot={
+          <LoadState query={graphsQuery} what="your graphs" count={graphs.length} emptySlot={<NoGraphs />} />
+        }
+      />
+    );
+  }
 
   return (
     <PageLayout
       title="Concepts"
-      description="Entities that live in several upstreams, read and written as one through the unified API."
+      description="Entities that live in several upstreams, read and written as one through their graph."
       actionSlot={
         <>
           <Button
@@ -37,21 +67,27 @@ export function ConceptsView() {
             variant="outline"
             iconSlot={<GitBranch />}
             content="Wiring"
-            linkSlot={<Link to="/wiring" />}
+            linkSlot={<Link to="/wiring" search={search} />}
           />
           <Button
             size="sm"
             variant="outline"
             iconSlot={<Sparkles />}
             content="Propose concepts"
-            linkSlot={<Link to="/concepts/propose" />}
+            linkSlot={<Link to="/concepts/propose" search={search} />}
           />
           {newButton}
         </>
       }
       contentSlot={
         <>
-          <UnifiedStatusCard />
+          <GraphPicker graphs={graphs} value={graph.name} onValueChange={onGraphChange} />
+          <ComposedStatusCard
+            title={graph.name}
+            description="Its upstreams and servable concepts, composed into one GraphQL endpoint."
+            query={graphsQuery}
+            status={graph.status}
+          />
           <ProblemAlert problem={problem} onDismiss={() => setProblem(null)} />
           <LoadState
             query={query}
@@ -74,7 +110,7 @@ export function ConceptsView() {
               ))}
             />
           )}
-          <ProposalsSection />
+          <ProposalsSection graph={graph.id} />
         </>
       }
     />
@@ -115,7 +151,7 @@ function ConceptRow({ concept, onProblem }: ConceptRowProps) {
             )}
           </span>
         }
-        linkSlot={<Link to="/concepts/$name" params={{ name: concept.name }} />}
+        linkSlot={<Link to="/concepts/$name" params={{ name: concept.id }} />}
         actionSlot={
           <Button
             variant="ghost"

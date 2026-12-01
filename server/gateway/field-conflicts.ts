@@ -15,7 +15,7 @@ import type { GraphQLSchema } from 'graphql';
 import { isInterfaceType, isObjectType } from 'graphql';
 import { type Concept, FieldMode, memberApp } from '../concepts/concept.ts';
 import type { ConceptProblem } from '../concepts/validate.ts';
-import type { WiringService } from '../core/services.ts';
+import type { ConceptRecord, WiringService } from '../core/services.ts';
 import { CONCEPT_SOURCE_NAME, deriveWiring, type SourceWiring } from './wiring.ts';
 
 /** How a conflict was resolved to one source. */
@@ -213,18 +213,18 @@ export function isWarned(conflict: FieldConflict): boolean {
 }
 
 /**
- * Lists the warnings about one concept's type, from the wiring as it would compose now.
+ * Lists the warnings about one concept's type, from its graph's wiring as it would compose now.
  *
  * @param wiring - The wiring service.
- * @param concept - The concept's name.
+ * @param concept - The concept.
  * @returns Its warned conflicts.
  */
 export async function conceptWarnings(
   wiring: Pick<WiringService, 'effective'>,
-  concept: string,
+  concept: Pick<ConceptRecord, 'graphId' | 'name'>,
 ): Promise<FieldConflict[]> {
-  const { conflicts } = await wiring.effective();
-  return conflicts.filter((conflict) => conflict.concept === concept && isWarned(conflict));
+  const { conflicts } = await wiring.effective(concept.graphId);
+  return conflicts.filter((conflict) => conflict.concept === concept.name && isWarned(conflict));
 }
 
 /**

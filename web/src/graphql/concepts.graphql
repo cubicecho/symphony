@@ -9,6 +9,10 @@ fragment ConceptProblemFields on ConceptProblem {
 
 fragment ConceptFields on Concept {
   id
+  graph {
+    id
+    name
+  }
   name
   definition
   servable
@@ -19,8 +23,8 @@ fragment ConceptFields on Concept {
   updatedAt
 }
 
-query Concepts {
-  concepts {
+query Concepts($graph: String) {
+  concepts(graph: $graph) {
     ...ConceptFields
   }
 }
@@ -31,8 +35,8 @@ query Concept($idOrName: String!) {
   }
 }
 
-mutation SaveConcept($definition: JSON!) {
-  saveConcept(definition: $definition) {
+mutation SaveConcept($definition: JSON!, $graph: String) {
+  saveConcept(definition: $definition, graph: $graph) {
     ...ConceptFields
   }
 }
@@ -86,48 +90,18 @@ fragment SourceWiringFields on SourceWiring {
   }
 }
 
-query SourceWiring {
-  sourceWiring {
+query SourceWiring($graph: String) {
+  sourceWiring(graph: $graph) {
     ...SourceWiringFields
   }
 }
 
-mutation SetWiringOverride($source: String!, $override: JSON!) {
-  setWiringOverride(source: $source, override: $override) {
+mutation SetWiringOverride($source: String!, $override: JSON!, $graph: String) {
+  setWiringOverride(source: $source, override: $override, graph: $graph) {
     ...SourceWiringFields
   }
 }
 
-mutation ClearWiringOverride($source: String!) {
-  clearWiringOverride(source: $source)
-}
-
-query UnifiedStatus {
-  unifiedStatus {
-    state
-    endpoint
-    composedAt
-    sources {
-      name
-      kind
-    }
-    problems {
-      kind
-      source
-      concept
-      operation
-      message
-      line
-      column
-    }
-    lastError {
-      message
-      at
-      issues {
-        message
-        code
-        source
-      }
-    }
-  }
+mutation ClearWiringOverride($source: String!, $graph: String) {
+  clearWiringOverride(source: $source, graph: $graph)
 }

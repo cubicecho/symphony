@@ -22,13 +22,18 @@ const EMPTY_TITLES: Record<ProposalFilter, string> = {
   ALL: 'No proposals yet. Propose concepts from the upstreams, or have an agent submit one.',
 };
 
+interface ProposalsSectionProps {
+  /** The id of the graph they are for. */
+  graph: string;
+}
+
 /**
- * The stored proposals, pending ones by default, with a filter by status. Each row opens the proposal's review
+ * A graph's stored proposals, pending ones by default, with a filter by status. Each row opens the proposal's review
  * screen.
  */
-export function ProposalsSection() {
+export function ProposalsSection({ graph }: ProposalsSectionProps) {
   const [filter, setFilter] = useState<ProposalFilter>('PENDING');
-  const query = useConceptProposals(filter);
+  const query = useConceptProposals(filter, graph);
   const proposals = query.data ?? [];
 
   return (
