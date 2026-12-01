@@ -1,3 +1,18 @@
+# [2.0.0](https://github.com/cubicecho/symphony/compare/v1.4.0...v2.0.0) (2026-12-01)
+
+* feat!: group upstreams into graphs, each with its own concepts ([9a0f0cf](https://github.com/cubicecho/symphony/commit/9a0f0cf0f3bc3767338b073df19663f198fd6a05))
+
+### Features
+
+* **web:** add the graphs screen, and show concepts and wiring per graph ([8120e34](https://github.com/cubicecho/symphony/commit/8120e342c66300bed1e546878a9c44a1c0961a31))
+
+### BREAKING CHANGES
+
+* concepts, proposals and concept wiring belong to a graph.
+  saveConcept and submitConceptProposal need `graph` unless there is exactly
+  one, and sourceWiring and the wiring override mutations mean the unified API
+  when it is left out. Existing concepts move into a graph named "main".
+
 # [1.4.0](https://github.com/cubicecho/symphony/compare/v1.3.0...v1.4.0) (2026-11-28)
 
 ### Features
