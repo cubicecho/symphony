@@ -52,6 +52,8 @@ export interface DatabaseOptions {
  */
 function openPostgres(connectionString: string): OpenedDatabase {
   const pool = new pg.Pool({ connectionString });
+  // The pool has already let go of a connection that drops while idle, and opens another for the next query.
+  pool.on('error', (error) => console.warn(`[db] an idle connection dropped: ${error.message}`));
   const db = drizzleNode({ client: pool });
   return {
     db,
