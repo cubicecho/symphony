@@ -1,17 +1,17 @@
-// The unified API through the whole app: a concept saved over the admin API recomposes the gateway, and
-// /unified/graphql then serves it merged with its member upstream, wired from the concept.
+// A graph through the whole app: a concept saved over the admin API recomposes it, and /unified/<name>/graphql then
+// serves it merged with its member upstream, wired from the concept. The unified API follows.
 import type { AddressInfo } from 'node:net';
 import { sql } from 'drizzle-orm';
 import { ErrorCode } from '../../server/core/errors.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
-import type { UnifiedGatewayService } from '../../server/gateway/unified-service.ts';
+import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
 import { CONCEPT_SOURCE_NAME } from '../../server/gateway/wiring.ts';
 import { createApp } from '../../server/http/app.ts';
 import { openTestDatabase } from '../db.ts';
 import { createMemoUpstream, MEMO_ID, MEMO_UPSTREAM, MEMO_URL, noteConcept } from '../fixtures/memo-upstream.ts';
 
 let opened: OpenedDatabase;
-let unified: UnifiedGatewayService;
+let gateways: GraphGateways;
 let base = '';
 let close: () => void = () => {};
 
@@ -32,8 +32,12 @@ async function post(path: string, query: string, variables: Record<string, unkno
   return { status: response.status, body: await response.json() };
 }
 
-const STATUS =
-  '{ unifiedStatus { state endpoint sources { name kind } problems { kind message } warnings { field } lastError { message } } }';
+/** The graph the memo upstream and the concept are in. */
+const GRAPH = 'notes-graph';
+const GRAPH_ENDPOINT = `/unified/${GRAPH}/graphql`;
+const STATUS = `{ graph(idOrName: "${GRAPH}") { status {
+  state endpoint sources { name kind } problems { kind message } warnings { field } lastError { message }
+} } }`;
 
 beforeAll(async () => {
   opened = await openTestDatabase();
@@ -43,20 +47,22 @@ beforeAll(async () => {
     checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: createMemoUpstream().fetch,
   });
-  unified = built.unified;
+  gateways = built.gateways;
   const server = built.app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   close = () => server.close();
 });
 afterAll(async () => {
-  await unified.dispose();
+  await gateways.dispose();
   close();
   await opened.close();
 });
 
-describe('the unified API', () => {
+describe('a graph', () => {
   it('answers 503 until its first composition succeeds', async () => {
+    const unknown = await post(GRAPH_ENDPOINT, '{ __typename }');
+    expect(unknown.status).toBe(404);
     const { status, body } = await post('/unified/graphql', '{ __typename }');
     expect(status).toBe(503);
     expect(body.errors[0].message).toMatch(/starting/);
@@ -66,16 +72,19 @@ describe('the unified API', () => {
     await post('/graphql', 'mutation($input: AddUpstreamInput!) { addUpstream(input: $input) { id } }', {
       input: { name: MEMO_UPSTREAM, url: MEMO_URL, headers: [] },
     });
-    unified.start();
-    await unified.whenIdle();
+    await post('/graphql', 'mutation($input: GraphInput!) { addGraph(input: $input) { id } }', {
+      input: { name: GRAPH, upstreamIds: [MEMO_UPSTREAM] },
+    });
+    gateways.start();
+    await gateways.whenIdle();
     const { body } = await post('/graphql', STATUS);
-    expect(body.data.unifiedStatus).toMatchObject({
+    expect(body.data.graph.status).toMatchObject({
       state: 'READY',
-      endpoint: '/unified/graphql',
+      endpoint: GRAPH_ENDPOINT,
       sources: [{ name: MEMO_UPSTREAM, kind: 'graphql' }],
       lastError: null,
     });
-    const served = await post('/unified/graphql', '{ memos { id title } }');
+    const served = await post(GRAPH_ENDPOINT, '{ memos { id title } }');
     expect(served.body).toEqual({ data: { memos: [{ id: MEMO_ID, title: 'First' }] } });
   });
 
@@ -95,13 +104,13 @@ describe('the unified API', () => {
       { d: noteConcept() },
     );
     expect(body.data.saveConcept).toEqual({ name: 'Note', servable: true, problems: [] });
-    await unified.whenIdle();
+    await gateways.whenIdle();
     const status = await post('/graphql', STATUS);
-    expect(status.body.data.unifiedStatus.sources).toEqual([
+    expect(status.body.data.graph.status.sources).toEqual([
       { name: MEMO_UPSTREAM, kind: 'graphql' },
       { name: CONCEPT_SOURCE_NAME, kind: 'schema' },
     ]);
-    const served = await post('/unified/graphql', '{ concepts memos { id __typename } }');
+    const served = await post(GRAPH_ENDPOINT, '{ concepts memos { id __typename } }');
     // The generated wiring renamed the member's Memo to Note, so the upstream's memos are the concept's entity.
     expect(served.body).toEqual({ data: { concepts: ['Note'], memos: [{ id: MEMO_ID, __typename: 'Note' }] } });
   });
@@ -109,9 +118,9 @@ describe('the unified API', () => {
   it('lists concepts and the effective wiring over the admin API', async () => {
     const { body } = await post(
       '/graphql',
-      '{ concepts { name servable } concept(idOrName: "Note") { definition } sourceWiring { source override } }',
+      `{ concepts { name servable graph { name } } concept(idOrName: "Note") { definition } sourceWiring(graph: "${GRAPH}") { source override } }`,
     );
-    expect(body.data.concepts).toEqual([{ name: 'Note', servable: true }]);
+    expect(body.data.concepts).toEqual([{ name: 'Note', servable: true, graph: { name: GRAPH } }]);
     expect(body.data.concept.definition).toEqual(noteConcept());
     expect(body.data.sourceWiring).toEqual([
       { source: MEMO_UPSTREAM, override: null },
@@ -122,14 +131,17 @@ describe('the unified API', () => {
   it('sets and clears a wiring override over the admin API', async () => {
     const set = await post(
       '/graphql',
-      'mutation($o: JSON!) { setWiringOverride(source: "field notes", override: $o) { source renames { fields { from to } } } }',
+      `mutation($o: JSON!) { setWiringOverride(graph: "${GRAPH}", source: "field notes", override: $o) { source renames { fields { from to } } } }`,
       { o: { renames: { fields: { 'Query.memos': 'allNotes' } } } },
     );
     expect(set.body.data.setWiringOverride.renames.fields).toContainEqual({ from: 'Query.memos', to: 'allNotes' });
-    await unified.whenIdle();
-    const renamed = await post('/unified/graphql', '{ allNotes { __typename } }');
+    await gateways.whenIdle();
+    const renamed = await post(GRAPH_ENDPOINT, '{ allNotes { __typename } }');
     expect(renamed.body).toEqual({ data: { allNotes: [{ __typename: 'Note' }] } });
-    const cleared = await post('/graphql', 'mutation { clearWiringOverride(source: "field notes") }');
+    const cleared = await post(
+      '/graphql',
+      `mutation { clearWiringOverride(graph: "${GRAPH}", source: "field notes") }`,
+    );
     expect(cleared.body.data.clearWiringOverride).toBe(true);
   });
 
@@ -139,9 +151,9 @@ describe('the unified API', () => {
       id: concept.body.data.concept.id,
     });
     expect(removed.body.data.removeConcept).toBe(true);
-    await unified.whenIdle();
+    await gateways.whenIdle();
     const status = await post('/graphql', STATUS);
-    expect(status.body.data.unifiedStatus.sources).toEqual([{ name: MEMO_UPSTREAM, kind: 'graphql' }]);
+    expect(status.body.data.graph.status.sources).toEqual([{ name: MEMO_UPSTREAM, kind: 'graphql' }]);
   });
 });
 
@@ -165,9 +177,9 @@ describe('concepts across upstream renames and removals', () => {
     return found.id;
   };
 
-  it('rewrites the member to the renamed upstream, keeping its name in the unified API', async () => {
+  it("rewrites the member to the renamed upstream, keeping its name in the graph's API", async () => {
     await post('/graphql', 'mutation($d: JSON!) { saveConcept(definition: $d) { name } }', { d: noteConcept() });
-    await unified.whenIdle();
+    await gateways.whenIdle();
     const renamed = await post(
       '/graphql',
       'mutation($input: UpdateUpstreamInput!) { updateUpstream(input: $input) { name } }',
@@ -180,16 +192,16 @@ describe('concepts across upstream renames and removals', () => {
     expect(body.data.concept.warnings).toEqual([]);
     const [member] = noteConcept().members as object[];
     expect(body.data.concept.definition.members).toEqual([{ ...member, app: MEMO_UPSTREAM, upstream: RENAMED }]);
-    await unified.whenIdle();
+    await gateways.whenIdle();
     const created = await post(
-      '/unified/graphql',
+      GRAPH_ENDPOINT,
       'mutation { createNote(shared: { title: "Renamed" }, in: [FIELD_NOTES]) { partial results { app ok } } }',
     );
     expect(created.body).toEqual({
       data: { createNote: { partial: false, results: [{ app: MEMO_UPSTREAM, ok: true }] } },
     });
     const status = await post('/graphql', STATUS);
-    expect(status.body.data.unifiedStatus).toMatchObject({ problems: [], warnings: [] });
+    expect(status.body.data.graph.status).toMatchObject({ problems: [], warnings: [] });
   });
 
   it('keeps the concept when its upstream is removed, with a problem placed on the member', async () => {

@@ -5,7 +5,7 @@ import {
   type SubgraphConfig,
   type SubgraphTransform,
 } from '@graphql-mesh/fusion-composition';
-import { MapperKind, mapSchema } from '@graphql-tools/utils';
+import { MapperKind, mapSchema, pruneSchema } from '@graphql-tools/utils';
 import { loadOpenAPISubgraph } from '@omnigraph/openapi';
 import {
   buildSchema,
@@ -17,6 +17,7 @@ import {
   type ObjectTypeExtensionNode,
   parse,
   print,
+  specifiedDirectives,
 } from 'graphql';
 import { errorMessage } from '../core/errors.ts';
 import { type LoadContext, meshLogger } from './logger.ts';
@@ -146,6 +147,17 @@ function withInProcessTransport(name: string, schema: GraphQLSchema): GraphQLSch
 }
 
 /**
+ * Takes the gateway's own directives and their types out of a served schema, which they would clash with in another
+ * composition.
+ *
+ * @param schema - The schema a graph serves.
+ * @returns The schema its clients use.
+ */
+export function withoutGatewayTypes(schema: GraphQLSchema): GraphQLSchema {
+  return pruneSchema(new GraphQLSchema({ ...schema.toConfig(), directives: [...specifiedDirectives] }));
+}
+
+/**
  * Loads one source's schema.
  *
  * @param source - The source.
@@ -160,6 +172,8 @@ async function loadSchema(source: Source, context: LoadContext): Promise<GraphQL
       return loadOpenAPISubgraph(source.name, { source: source.specUrl, endpoint: source.endpoint })(context).schema$;
     case 'schema':
       return withInProcessTransport(source.name, source.schema);
+    case 'graph':
+      return withInProcessTransport(source.name, withoutGatewayTypes(source.schema));
   }
 }
 

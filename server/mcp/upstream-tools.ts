@@ -40,7 +40,7 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
     {
       title: 'List upstreams',
       description:
-        'Lists the GraphQL APIs (upstreams) Symphony wraps: name, url, whether its schema is cached, its type count and when it was fetched. Every module is written against one of them; start here. The built-in `unified` one (builtIn: true) is every upstream and concept composed into one API.',
+        'Lists the GraphQL APIs (upstreams) Symphony wraps: name, url, whether its schema is cached, its type count and when it was fetched. Every module is written against one of them; start here. The built-in ones (builtIn: true) are composed: each graph (`list_graphs`) is a few upstreams that share concepts, and `unified` is everything. Prefer the smallest one that has what the module needs.',
       annotations: { readOnlyHint: true },
     },
     guard('list_upstreams', async () => {

@@ -6,7 +6,7 @@ import { SUBSCRIPTION_DEFAULTS } from '../../server/core/defaults.ts';
 import { notFound } from '../../server/core/errors.ts';
 import type { UpstreamService } from '../../server/core/services.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
-import { UNIFIED_UPSTREAM_ID } from '../../server/gateway/unified-upstream.ts';
+import { UNIFIED_UPSTREAM_ID } from '../../server/gateway/unified-names.ts';
 import { createApp } from '../../server/http/app.ts';
 import { createStreamProxy, type StreamProxy, writeWithBackpressure } from '../../server/http/stream-proxy.ts';
 import { RequestError, StreamDroppedError, streamGraphQL } from '../../web/src/core/gql.ts';

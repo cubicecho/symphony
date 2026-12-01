@@ -198,6 +198,16 @@ export const GATEWAY_DEFAULTS: Readonly<GatewaySettings> = Object.freeze({
   recomposeDebounceMs: 250,
 });
 
+/** What a graph may be. */
+export interface GraphSettings {
+  /** Longest name, in characters. */
+  maxNameChars: number;
+}
+
+export const GRAPH_DEFAULTS: Readonly<GraphSettings> = Object.freeze({
+  maxNameChars: 40,
+});
+
 /** How Symphony drafts concepts from the upstreams' cached schemas (concepts/propose.ts). */
 export interface ProposalSettings {
   /** Shortest name, in characters, two type names may share once a prefix or suffix is removed, to count as one entity. */

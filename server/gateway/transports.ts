@@ -2,15 +2,35 @@ import type { createGatewayRuntime } from '@graphql-hive/gateway-runtime';
 import { createDefaultExecutor } from '@graphql-mesh/transport-common';
 import httpTransport from '@graphql-mesh/transport-http';
 import restTransport from '@graphql-mesh/transport-rest';
-import { IN_PROCESS_TRANSPORT, type Source } from './sources.ts';
+import { print } from 'graphql';
+import { type GraphSource, IN_PROCESS_TRANSPORT, type Source } from './sources.ts';
 
 /** The gateway's `transports` option: a transport per kind a supergraph's `@transport` directive names. */
 type Transports = NonNullable<Parameters<typeof createGatewayRuntime>[0]['transports']>;
 type TransportsGetter = Extract<Transports, (kind: string) => unknown>;
 type Transport = Extract<Awaited<ReturnType<TransportsGetter>>, { getSubgraphExecutor: unknown }>;
 
+type Executor = ReturnType<typeof createDefaultExecutor>;
+
 /**
- * Executes an in-process source's schema directly, with no network.
+ * Executes a graph on its own gateway.
+ *
+ * @param source - The graph.
+ * @returns The executor.
+ */
+function graphExecutor(source: GraphSource): Executor {
+  const execute = async ({ document, variables, operationName }: Parameters<Executor>[0]) =>
+    source.execute({
+      query: print(document),
+      variables: variables ?? null,
+      operationName: operationName ?? null,
+    });
+  // An executor is generic over the data its caller expects, which no runtime value can promise.
+  return execute as Executor;
+}
+
+/**
+ * Executes an in-process source's schema, or a graph's own gateway, directly with no network.
  *
  * @param getSources - Reads the sources being served, so a swap reaches executors built later.
  * @returns The transport.
@@ -19,8 +39,11 @@ function inProcessTransport(getSources: () => readonly Source[]): Transport {
   return {
     getSubgraphExecutor: ({ subgraphName }) => {
       const source = getSources().find((one) => one.name === subgraphName);
+      if (source?.kind === 'graph') {
+        return graphExecutor(source);
+      }
       if (source?.kind !== 'schema') {
-        throw new Error(`No in-process schema for source ${subgraphName}.`);
+        throw new Error(`No in-process source ${subgraphName}.`);
       }
       return createDefaultExecutor(source.schema);
     },
@@ -28,7 +51,7 @@ function inProcessTransport(getSources: () => readonly Source[]): Transport {
 }
 
 /**
- * Builds the gateway's transports: HTTP for GraphQL sources, REST for OpenAPI sources, in-process for schema sources.
+ * Builds the gateway's transports: HTTP for GraphQL sources, REST for OpenAPI sources, in-process for schemas and graphs.
  *
  * @param getSources - Reads the sources being served.
  * @returns The `transports` option.

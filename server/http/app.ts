@@ -9,7 +9,7 @@ import { HTTP_DEFAULTS, type SubscriptionSettings } from '../core/defaults.ts';
 import { errorMessage } from '../core/errors.ts';
 import { createEventFeed } from '../core/events.ts';
 import {
-  type CachedSchema,
+  type GraphEvent,
   type GraphQLRequest,
   type Services,
   type SourcesChange,
@@ -21,9 +21,12 @@ import type { Database } from '../db/client.ts';
 import { discoveryEndpoints } from '../discovery/endpoints.ts';
 import { createLanUpstreamService, type LanUpstreams } from '../discovery/lan-upstreams.ts';
 import { createConceptService } from '../gateway/concept-service.ts';
+import { createGraphGateways, type GraphGateways, type ServedSchemaChange } from '../gateway/graph-gateways.ts';
+import { createGraphService } from '../gateway/graph-service.ts';
+import { withGraphUpstreams } from '../gateway/graph-upstreams.ts';
 import { createProposalService } from '../gateway/proposal-service.ts';
-import { createUnifiedService, UNIFIED_ENDPOINT, type UnifiedGatewayService } from '../gateway/unified-service.ts';
-import { UNIFIED_UPSTREAM_ID, withUnifiedUpstream } from '../gateway/unified-upstream.ts';
+import { createScopes } from '../gateway/scopes.ts';
+import { GRAPH_ENDPOINT_PATTERN, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';
 import { createWiringService } from '../gateway/wiring-service.ts';
 import { graphqlLogger } from '../graphql/logger.ts';
 import { useOperationLimits } from '../graphql/operation-limits.ts';
@@ -37,15 +40,16 @@ import { createStreamProxy, type StreamProxy, wantsStream } from './stream-proxy
 
 const GRAPHQL_ENDPOINT = '/graphql';
 /** Every path but the server's own, so the web app's routes load index.html. */
-const WEB_ROUTES = /^(?!\/(graphql|healthz|mcp|unified\/graphql)$)(?!\/proxy\/|\/modules\/[^/]+\/[^/]+\.js$).*/;
+const WEB_ROUTES =
+  /^(?!\/(graphql|healthz|mcp|unified\/(?:[^/]+\/)?graphql)$)(?!\/proxy\/|\/modules\/[^/]+\/[^/]+\.js$).*/;
 /** Where `npm run build` puts the web app. */
 export const WEB_DIST = fileURLToPath(new URL('../../dist', import.meta.url));
 /** Compiled module code never changes under one URL, since the version is in it. */
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 
 /**
- * What the app is built from. Services left out are built over `db`; the unified gateway always is. A given
- * `upstreams` is the stored upstreams only: the app adds the built-in `unified` one to what it hands out.
+ * What the app is built from. Services left out are built over `db`; the gateways always are. A given `upstreams` is
+ * the stored upstreams only: the app adds the unified API and the graphs to what it hands out.
  */
 export interface AppDeps extends Partial<Omit<Services, 'unified' | 'lanUpstreams'>> {
   db: Database;
@@ -68,8 +72,8 @@ export interface BuiltApp {
   /** The Express app, not listening. */
   app: Express;
   services: Services;
-  /** Not composing until `start`; boot starts it after listen and disposes it on shutdown. */
-  unified: UnifiedGatewayService;
+  /** The graphs and the unified API, not composing until `start`; boot starts and disposes them. */
+  gateways: GraphGateways;
   /** The proxy's subscription streams; shutdown closes them at the drain deadline. */
   streams: StreamProxy;
   /** LAN discovery; boot starts it after listen and stops it on shutdown. */
@@ -93,47 +97,67 @@ function graphqlRequestOf(body: unknown): GraphQLRequest | null {
 }
 
 /**
- * Builds the Express app: /graphql for the web app, /mcp for agents, /unified/graphql for the unified API, /proxy
+ * Builds the Express app: /graphql for the web app, /mcp for agents, /unified/graphql for the unified API and
+ * /unified/<name>/graphql for the graphs, /proxy
  * to the upstreams (subscriptions streamed over SSE), the compiled module code, /healthz, the discovery documents, and
  * the built web app when there is one. It does not listen.
  *
  * @param deps - The database, the MCP key, and any services a test replaces.
- * @returns The app, the services it was built with, and the unified gateway.
+ * @returns The app, the services it was built with, and the gateways.
  */
 export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...deps }: AppDeps): BuiltApp {
   const fetchDeps = deps.fetch ? { fetch: deps.fetch } : {};
-  // Upstream changes are followed in subscription order: concepts follow renames and wiring moves overrides first,
-  // then the gateway recomposes.
+  // Upstream and graph changes are followed in subscription order: concepts follow renames and wiring moves overrides
+  // first, then the gateways recompose.
   const upstreamEvents = createEventFeed<UpstreamEvent>('[upstreams]');
+  const graphEvents = createEventFeed<GraphEvent>('[graphs]');
   const changes = createEventFeed<SourcesChange>('[gateway]');
-  const servedSchemas = createEventFeed<CachedSchema>('[gateway]');
-  // The gateway composes from the stored upstreams; everything else sees them with the built-in `unified` one.
+  const servedSchemas = createEventFeed<ServedSchemaChange>('[gateway]');
+  // The gateways compose from the stored upstreams; everything else sees them with the unified API and the graphs.
   const stored = deps.upstreams ?? createUpstreamService({ db, events: upstreamEvents, ...fetchDeps });
-  const concepts = deps.concepts ?? createConceptService({ db, upstreams: stored, changes, upstreamEvents });
-  const wiring = deps.wiring ?? createWiringService({ db, concepts, upstreams: stored, changes, upstreamEvents });
-  const unified = createUnifiedService({
+  const graphs = deps.graphs ?? createGraphService({ db, upstreams: stored, events: graphEvents });
+  const scopes = createScopes({
     upstreams: stored,
+    graphs,
+    servedSchema: (graphId) => gateways.find(graphId)?.servedSchema() ?? null,
+  });
+  const concepts = deps.concepts ?? createConceptService({ db, scopes, graphs, changes, upstreamEvents });
+  const wiring = deps.wiring ?? createWiringService({ db, concepts, scopes, changes, upstreamEvents, graphEvents });
+  const gateways: GraphGateways = createGraphGateways({
+    upstreams: stored,
+    graphs,
+    scopes,
     concepts,
     wiring,
     changes,
     upstreamEvents,
+    graphEvents,
     servedSchemas,
     ...fetchDeps,
   });
-  const upstreams = withUnifiedUpstream(stored, unified);
+  const upstreams = withGraphUpstreams({ upstreams: stored, graphs, scopes, gateways });
   const modules = deps.modules ?? createModuleService({ db, upstreams });
-  // Found APIs become stored upstreams, so it works on those, never on the built-in one.
-  const lanUpstreams = deps.lanUpstreams ?? createLanUpstreamService({ upstreams: stored, isWanted: lanDiscover });
+  // Found APIs become stored upstreams, so it works on those, but may not take a built-in one's name.
+  const lanUpstreams =
+    deps.lanUpstreams ??
+    createLanUpstreamService({ upstreams: { ...stored, add: upstreams.add }, isWanted: lanDiscover });
   // A schema that changed under its modules re-checks them, so a page shows a module that broke as failing. So does a
   // rename, since `gql.from('<name>')` names an upstream by its name.
+  const recheckRenamed = async (event: { id: string; name: string; previousName: string }): Promise<void> => {
+    const isRenamed = event.name !== event.previousName;
+    if (isRenamed) {
+      await modules.recheck(event.id);
+    }
+  };
   upstreamEvents.subscribe(async (event) => {
-    const isRenamed = event.change === UpstreamChange.Updated && event.name !== event.previousName;
-    if (event.change === UpstreamChange.Refreshed || isRenamed) {
+    if (event.change === UpstreamChange.Refreshed) {
       await modules.recheck(event.id);
     }
   });
-  servedSchemas.subscribe(async () => {
-    await modules.recheck(UNIFIED_UPSTREAM_ID);
+  upstreamEvents.subscribe(recheckRenamed);
+  graphEvents.subscribe(recheckRenamed);
+  servedSchemas.subscribe(async ({ upstreamId }) => {
+    await modules.recheck(upstreamId);
   });
   const services: Services = {
     upstreams,
@@ -141,11 +165,13 @@ export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...d
     modules,
     pages: deps.pages ?? createPageService({ db }),
     catalog: deps.catalog ?? createComponentCatalog(),
+    graphs,
     concepts,
-    // Drafts come from the stored upstreams only: the built-in one already serves the concepts.
-    conceptProposals: deps.conceptProposals ?? createProposalService({ db, upstreams: stored, concepts }),
+    // Drafts come from the stored upstreams only: the built-in ones already serve the concepts.
+    conceptProposals:
+      deps.conceptProposals ?? createProposalService({ db, upstreams: stored, scopes, graphs, concepts }),
     wiring,
-    unified,
+    unified: gateways,
   };
 
   const streams = createStreamProxy(upstreams, { ...subscriptionSettings(), ...subscriptions });
@@ -171,7 +197,9 @@ export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...d
   app.all(GRAPHQL_ENDPOINT, (req, res) => yoga(req, res));
   // Open like /graphql: both are the operator's, on the network Symphony listens on.
   app.use(UNIFIED_ENDPOINT, json);
-  app.all(UNIFIED_ENDPOINT, unified.handler);
+  app.all(UNIFIED_ENDPOINT, gateways.unified.handler);
+  app.use(GRAPH_ENDPOINT_PATTERN, json);
+  app.all(GRAPH_ENDPOINT_PATTERN, gateways.handler);
   app.all(MCP_ENDPOINT, json, createMcpHandler(services, { key: mcpKey, version: version() }));
 
   // The browser's door to an upstream. Every document is checked against the cached schema first. A subscription
@@ -211,5 +239,5 @@ export function createApp({ db, mcpKey, checkDatabase, dist, subscriptions, ...d
     app.use(express.static(dist));
     app.get(WEB_ROUTES, (_req, res) => res.sendFile('index.html', { root: dist }));
   }
-  return { app, services, unified, streams, lanUpstreams };
+  return { app, services, gateways, streams, lanUpstreams };
 }

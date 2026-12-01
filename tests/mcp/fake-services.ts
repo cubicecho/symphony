@@ -8,6 +8,7 @@ import {
   type ComponentCatalog,
   type ConceptProposalRecord,
   type ConceptRecord,
+  type Graph,
   type ModuleRecord,
   ModuleStatus,
   type PageService,
@@ -25,6 +26,9 @@ export const BROKEN_MARKER = 'BROKEN';
 
 /** The fake upstream's name. */
 export const FAKE_UPSTREAM = 'shop';
+
+/** The one fake graph's name: every fake upstream is in it. */
+export const FAKE_GRAPH = 'store';
 
 /** The error the fake compile reports for a broken source. */
 export const FAKE_ERROR = {
@@ -105,6 +109,13 @@ export function createFakeServices(
   };
   const concepts = new Map<string, ConceptRecord>();
   const proposals = new Map<string, ConceptProposalRecord>();
+  const graph: Graph = {
+    id: 'g1',
+    name: FAKE_GRAPH,
+    upstreamIds: upstreams.map((upstream) => upstream.id),
+    createdAt: new Date('2026-11-20T00:00:00Z'),
+  };
+  const findGraph = async (idOrName: string) => (idOrName === graph.id || idOrName === graph.name ? graph : null);
   const services: Services = {
     lanUpstreams: { enabled: () => false, list: async () => [], add: unused },
     upstreams: {
@@ -162,11 +173,25 @@ export function createFakeServices(
     },
     pages,
     catalog,
+    graphs: {
+      list: async () => [graph],
+      find: findGraph,
+      resolve: async (idOrName = graph.id) => {
+        const found = await findGraph(idOrName);
+        if (found === null) {
+          throw notFound(`There is no graph "${idOrName}".`);
+        }
+        return found;
+      },
+      add: unused,
+      update: unused,
+      remove: unused,
+    },
     concepts: {
       list: async () => [...concepts.values()],
       find: async (idOrName) =>
         [...concepts.values()].find((concept) => concept.id === idOrName || concept.name === idOrName) ?? null,
-      save: async (definition) => {
+      save: async (graphId, definition) => {
         const name =
           typeof definition === 'object' && definition !== null && 'name' in definition ? definition.name : '';
         if (typeof name !== 'string' || name === '') {
@@ -178,6 +203,7 @@ export function createFakeServices(
         const now = new Date();
         const record: ConceptRecord = {
           id: concepts.get(name)?.id ?? `c${concepts.size + 1}`,
+          graphId,
           name,
           definition,
           concept: null,
@@ -195,7 +221,7 @@ export function createFakeServices(
     },
     conceptProposals: {
       // The real proposer and checks over the fake upstreams; proposals are kept in a map.
-      propose: async (names) => {
+      propose: async ({ upstreams: names } = {}) => {
         const picked = upstreams.filter((upstream) => names === undefined || names.includes(upstream.name));
         const found = proposeConcepts(schemasByName(picked));
         const drafts = found.drafts.map((draft) => ({
@@ -215,6 +241,7 @@ export function createFakeServices(
         const now = new Date();
         const record: ConceptProposalRecord = {
           id: previous?.id ?? `p${proposals.size + 1}`,
+          graphId: graph.id,
           name: nameOf(input.definition),
           definition: input.definition,
           status: ProposalStatus.Pending,

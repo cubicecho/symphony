@@ -1,4 +1,5 @@
 import type { GraphQLSchema } from 'graphql';
+import type { GraphQLRequest, GraphQLResponseBody } from '../core/services.ts';
 
 /** Renames applied to one source before composition, so its types and fields line up with the unified names. */
 export interface SourceRenames {
@@ -58,8 +59,17 @@ export interface SchemaSource extends SourceBase {
   schema: GraphQLSchema;
 }
 
-/** One API the unified gateway composes. */
-export type Source = GraphQLSource | OpenAPISource | SchemaSource;
+/** A graph Symphony composed, executed in-process on its own gateway. */
+export interface GraphSource extends SourceBase {
+  kind: 'graph';
+  /** The schema it serves. */
+  schema: GraphQLSchema;
+  /** Runs one request on it. */
+  execute: (request: GraphQLRequest) => Promise<GraphQLResponseBody>;
+}
 
-/** The transport kind the gateway uses for in-process schema sources. */
+/** One API a gateway composes. */
+export type Source = GraphQLSource | OpenAPISource | SchemaSource | GraphSource;
+
+/** The transport kind the gateway uses for sources it executes in-process: schemas and graphs. */
 export const IN_PROCESS_TRANSPORT = 'in-process';

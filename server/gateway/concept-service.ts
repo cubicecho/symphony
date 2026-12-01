@@ -1,10 +1,10 @@
-// The stored concepts. A save is parsed and checked against the members' cached schemas, and refused with every
+// The stored concepts, each in one graph. A save is parsed and checked against the members' cached schemas, and refused with every
 // located problem; a stored concept an upstream change has broken since is still listed, with its problems now.
 //
 // Stored definitions follow their upstreams through a rename: each member that names the old upstream is rewritten
 // to the new name, keeping its member name (`app`) so the unified API's names stay put. A removed upstream is left
 // in the definitions, where it shows as a located problem until the user edits the concept.
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { GraphQLSchema } from 'graphql';
 import type { z } from 'zod';
 import { type Concept, conceptSchema } from '../concepts/concept.ts';
@@ -16,21 +16,24 @@ import type { EventFeed } from '../core/events.ts';
 import {
   type ConceptRecord,
   type ConceptService,
+  type GraphService,
   type SourcesChange,
   type Upstream,
   UpstreamChange,
   type UpstreamEvent,
-  type UpstreamService,
 } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
 import { concepts } from '../db/schema.ts';
 import { priorityProblems } from './field-conflicts.ts';
+import type { Scopes } from './scopes.ts';
 
 /** What the service talks to. */
 export interface ConceptServiceDeps {
   db: Database;
-  /** Where member upstreams and their cached schemas are read. */
-  upstreams: UpstreamService;
+  /** Where a graph's upstreams and their cached schemas are read. */
+  scopes: Pick<Scopes, 'upstreamsOf'>;
+  /** The graphs concepts are in, for a refusal to name. */
+  graphs: Pick<GraphService, 'list'>;
   /** Told after every save and remove. */
   changes?: EventFeed<SourcesChange>;
   /** Followed so definitions move with renamed upstreams. */
@@ -86,10 +89,10 @@ function parseProblems(definition: unknown, error: z.ZodError): ConceptProblem[]
 }
 
 /**
- * Lists the members that name no upstream, or one whose schema has never been fetched.
+ * Lists the members that name no upstream of the graph, or one whose schema has never been fetched.
  *
  * @param concept - A parsed concept.
- * @param upstreams - Every upstream.
+ * @param upstreams - Its graph's upstreams.
  * @returns One problem per such member.
  */
 function memberProblems(concept: Concept, upstreams: readonly Upstream[]): ConceptProblem[] {
@@ -101,7 +104,7 @@ function memberProblems(concept: Concept, upstreams: readonly Upstream[]): Conce
       return [];
     }
     const message = isUnknown
-      ? `There is no upstream "${member.upstream}". Add it first, or name an upstream that exists.`
+      ? `There is no upstream "${member.upstream}" in this graph. Add it to the graph first, or name one that is in it.`
       : `"${member.upstream}" has no cached schema yet, so its documents can't be checked. Refresh its schema first.`;
     return [{ concept: concept.name, member: member.upstream, operation: null, message, line: null, column: null }];
   });
@@ -111,7 +114,7 @@ function memberProblems(concept: Concept, upstreams: readonly Upstream[]): Conce
  * Checks a parsed concept against the upstreams as they are now.
  *
  * @param concept - The concept.
- * @param upstreams - Every upstream.
+ * @param upstreams - Its graph's upstreams.
  * @returns Every problem, empty when it can be served.
  */
 function checkConcept(concept: Concept, upstreams: readonly Upstream[]): ConceptProblem[] {
@@ -130,7 +133,7 @@ function checkConcept(concept: Concept, upstreams: readonly Upstream[]): Concept
  * Parses and checks a definition.
  *
  * @param definition - Stored or submitted JSON.
- * @param upstreams - Every upstream.
+ * @param upstreams - Its graph's upstreams.
  * @returns The concept (null when it does not parse) and its problems.
  */
 export function readDefinition(
@@ -188,11 +191,12 @@ export function createConceptService(deps: ConceptServiceDeps): ConceptService {
    * Checks a stored concept as things are now.
    *
    * @param row - The stored row.
-   * @param upstreams - Every upstream.
+   * @param upstreams - Its graph's upstreams.
    * @returns The record.
    */
   const toRecord = (row: ConceptRow, upstreams: readonly Upstream[]): ConceptRecord => ({
     id: row.id,
+    graphId: row.graphId,
     name: row.name,
     definition: row.definition,
     ...readDefinition(row.definition, upstreams),
@@ -204,12 +208,37 @@ export function createConceptService(deps: ConceptServiceDeps): ConceptService {
    * Finds a row by id or name.
    *
    * @param idOrName - Either.
+   * @param [graphId] - The graph to look in; every graph when left out.
    * @returns The row, or undefined.
+   * @throws BAD_USER_INPUT for a name several graphs have.
    */
-  const findRow = async (idOrName: string): Promise<ConceptRow | undefined> => {
+  const findRow = async (idOrName: string, graphId?: string): Promise<ConceptRow | undefined> => {
     const column = UUID_PATTERN.test(idOrName) ? concepts.id : concepts.name;
-    const [row] = await db.select().from(concepts).where(eq(column, idOrName));
-    return row;
+    const inGraph = graphId === undefined ? undefined : eq(concepts.graphId, graphId);
+    const rows = await db
+      .select()
+      .from(concepts)
+      .where(and(eq(column, idOrName), inGraph));
+    if (rows.length > 1) {
+      const holders = (await deps.graphs.list()).filter((graph) => rows.some((row) => row.graphId === graph.id));
+      const names = holders.map((graph) => graph.name).join(', ');
+      throw badInput(`Several graphs have a concept "${idOrName}": ${names}. Say which graph.`);
+    }
+    return rows[0];
+  };
+
+  /**
+   * Checks stored concepts as things are now, reading each graph's upstreams once.
+   *
+   * @param rows - The stored rows.
+   * @returns Their records, in the same order.
+   */
+  const toRecords = async (rows: readonly ConceptRow[]): Promise<ConceptRecord[]> => {
+    const graphIds = [...new Set(rows.map((row) => row.graphId))];
+    const upstreams = new Map(
+      await Promise.all(graphIds.map(async (id) => [id, await deps.scopes.upstreamsOf(id)] as const)),
+    );
+    return rows.map((row) => toRecord(row, upstreams.get(row.graphId) ?? []));
   };
 
   deps.upstreamEvents?.subscribe(async (event) => {
@@ -228,47 +257,47 @@ export function createConceptService(deps: ConceptServiceDeps): ConceptService {
   });
 
   return {
-    list: async () => {
-      const [rows, upstreams] = await Promise.all([
-        db.select().from(concepts).orderBy(concepts.name),
-        deps.upstreams.list(),
-      ]);
-      return rows.map((row) => toRecord(row, upstreams));
+    list: async (graphId) => {
+      const inGraph = graphId === undefined ? undefined : eq(concepts.graphId, graphId);
+      return toRecords(await db.select().from(concepts).where(inGraph).orderBy(concepts.name, concepts.graphId));
     },
 
-    find: async (idOrName) => {
-      const row = await findRow(idOrName);
-      return row === undefined ? null : toRecord(row, await deps.upstreams.list());
+    find: async (idOrName, graphId) => {
+      const row = await findRow(idOrName, graphId);
+      return row === undefined ? null : toRecord(row, await deps.scopes.upstreamsOf(row.graphId));
     },
 
-    save: async (definition) => {
-      const upstreams = await deps.upstreams.list();
+    save: async (graphId, definition) => {
+      const upstreams = await deps.scopes.upstreamsOf(graphId);
       const { concept, problems } = readDefinition(definition, upstreams);
       if (concept === null || problems.length > 0) {
         throw badInput(new ConceptValidationError(problems).message, { problems });
       }
-      const values = { name: concept.name, definition };
+      const values = { graphId, name: concept.name, definition };
       const [row] = await db
         .insert(concepts)
         .values(values)
-        .onConflictDoUpdate({ target: concepts.name, set: { definition, updatedAt: new Date() } })
+        .onConflictDoUpdate({
+          target: [concepts.graphId, concepts.name],
+          set: { definition, updatedAt: new Date() },
+        })
         .returning();
       if (row === undefined) {
         throw new Error('The concept upsert returned no row.');
       }
       console.log(`[concepts] ${concept.name}: saved`);
-      await deps.changes?.emit({ reason: `concept ${concept.name} saved` });
+      await deps.changes?.emit({ scope: graphId, reason: `concept ${concept.name} saved` });
       return toRecord(row, upstreams);
     },
 
-    remove: async (idOrName) => {
-      const row = await findRow(idOrName);
+    remove: async (id) => {
+      const row = await findRow(id);
       if (row === undefined) {
         return false;
       }
       await db.delete(concepts).where(eq(concepts.id, row.id));
       console.log(`[concepts] ${row.name}: removed`);
-      await deps.changes?.emit({ reason: `concept ${row.name} removed` });
+      await deps.changes?.emit({ scope: row.graphId, reason: `concept ${row.name} removed` });
       return true;
     },
   };

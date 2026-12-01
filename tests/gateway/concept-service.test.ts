@@ -7,6 +7,7 @@ import type { OpenedDatabase } from '../../server/db/client.ts';
 import { createConceptService } from '../../server/gateway/concept-service.ts';
 import { createUpstreamService } from '../../server/upstreams/upstream-service.ts';
 import { openTestDatabase } from '../db.ts';
+import { createTestScopes } from '../fixtures/graphs.ts';
 import {
   createMemoUpstream,
   MEMO_UPSTREAM,
@@ -19,6 +20,7 @@ let opened: OpenedDatabase;
 let memo: MemoUpstream;
 let upstreams: UpstreamService;
 let concepts: ConceptService;
+let graphId = '';
 const changes: SourcesChange[] = [];
 
 beforeAll(async () => {
@@ -29,8 +31,10 @@ beforeAll(async () => {
   feed.subscribe((change) => {
     changes.push(change);
   });
-  concepts = createConceptService({ db: opened.db, upstreams, changes: feed });
+  const { graphs, scopes } = createTestScopes(opened.db, upstreams);
+  concepts = createConceptService({ db: opened.db, scopes, graphs, changes: feed });
   await upstreams.add({ name: MEMO_UPSTREAM, url: MEMO_URL, headers: [] });
+  graphId = (await graphs.add({ name: 'notes', upstreams: [MEMO_UPSTREAM] })).id;
 });
 afterAll(() => opened.close());
 
@@ -46,7 +50,7 @@ function refusedWith(problem: unknown = expect.anything()) {
 
 describe('concepts', () => {
   it('saves a concept that fits its member and finds it by name and id', async () => {
-    const saved = await concepts.save(noteConcept());
+    const saved = await concepts.save(graphId, noteConcept());
     expect(saved.problems).toEqual([]);
     expect(saved.name).toBe('Note');
     expect(saved.definition).toEqual(noteConcept());
@@ -57,18 +61,18 @@ describe('concepts', () => {
 
   it('replaces the concept with the same name instead of adding one', async () => {
     const before = await concepts.find('Note');
-    const saved = await concepts.save(noteConcept());
+    const saved = await concepts.save(graphId, noteConcept());
     expect(saved.id).toBe(before?.id);
     expect((await concepts.list()).map((concept) => concept.name)).toEqual(['Note']);
   });
 
   it('refuses a definition that does not parse, with problems', async () => {
-    await expect(concepts.save({ name: 'lowercase', fields: [] })).rejects.toMatchObject(refusedWith());
+    await expect(concepts.save(graphId, { name: 'lowercase', fields: [] })).rejects.toMatchObject(refusedWith());
   });
 
   it("refuses a document that does not fit the member's schema, placed in that member", async () => {
     const definition = noteConcept('Broken', { fetch: 'query ($id: ID!) { memo(id: $id) { id nope } }' });
-    await expect(concepts.save(definition)).rejects.toMatchObject(
+    await expect(concepts.save(graphId, definition)).rejects.toMatchObject(
       refusedWith(expect.objectContaining({ member: MEMO_UPSTREAM })),
     );
     expect(await concepts.find('Broken')).toBeNull();
@@ -76,14 +80,14 @@ describe('concepts', () => {
 
   it('refuses members that are no upstream, or have no cached schema', async () => {
     const unknown = noteConcept('Orphan', {}, 'nowhere');
-    await expect(concepts.save(unknown)).rejects.toMatchObject(
+    await expect(concepts.save(graphId, unknown)).rejects.toMatchObject(
       refusedWith(expect.objectContaining({ member: 'nowhere' })),
     );
 
     const offline = createUpstreamService({ db: opened.db, fetch: () => Promise.reject(new Error('unreachable')) });
     await offline.add({ name: 'offline', url: 'http://offline.test/graphql', headers: [] });
     const uncached = noteConcept('Uncached', {}, 'offline');
-    await expect(concepts.save(uncached)).rejects.toMatchObject(
+    await expect(concepts.save(graphId, uncached)).rejects.toMatchObject(
       refusedWith(expect.objectContaining({ member: 'offline' })),
     );
   });

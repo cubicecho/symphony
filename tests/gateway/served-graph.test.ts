@@ -1,25 +1,19 @@
-// The unified service over in-memory upstreams, concepts and wiring: when it composes, what it serves, and what it
-// does when a composition fails. The wiring here is a fake WiringService, so nothing in it waits on wiring.ts.
+// One served graph over in-memory upstreams: when it composes, what it serves, and what it does when a composition
+// fails. The services it assembles from are fakes, so nothing in it waits on wiring.ts.
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { createEventFeed } from '../../server/core/events.ts';
 import {
   type ConceptService,
-  type SourcesChange,
   UnifiedProblemKind,
   UnifiedState,
   type Upstream,
-  UpstreamChange,
-  type UpstreamEvent,
   type UpstreamService,
   type WiringService,
 } from '../../server/core/services.ts';
-import {
-  createUnifiedService,
-  UNIFIED_ENDPOINT,
-  type UnifiedGatewayService,
-} from '../../server/gateway/unified-service.ts';
+import { assemble } from '../../server/gateway/assembly.ts';
+import { createServedGraph, type ServedGraph } from '../../server/gateway/served-graph.ts';
+import { UNIFIED_ENDPOINT } from '../../server/gateway/unified-names.ts';
 import { cachedUpstream, createMemoUpstream, MEMO_ID, MEMO_SDL, MEMO_UPSTREAM } from '../fixtures/memo-upstream.ts';
 
 /** Clashes with the memo upstream's `Memo.id: ID!`, so the two can't compose. */
@@ -35,23 +29,21 @@ interface World {
   mostAtOnce: number;
 }
 
-/** Fails the test that calls it: the unified service reads, it never writes. */
+/** Fails the test that calls it: a served graph reads, it never writes. */
 const unused = async (): Promise<never> => {
-  throw new Error('The unified service does not call this.');
+  throw new Error('A served graph does not call this.');
 };
 
 /**
- * Builds a unified service over fakes, not started.
+ * Builds a served graph over fakes, not started.
  *
  * @param upstreams - The upstreams it composes.
- * @returns The service, what it counts, its feeds and the memo upstream it reaches.
+ * @returns It, what it counts and the memo upstream it reaches.
  */
 function createWorld(upstreams: Upstream[]) {
   const world: World = { upstreams, compositions: 0, mostAtOnce: 0 };
   let running = 0;
   const memo = createMemoUpstream();
-  const changes = createEventFeed<SourcesChange>('[test]');
-  const upstreamEvents = createEventFeed<UpstreamEvent>('[test]');
   const upstreamService: UpstreamService = {
     list: async () => world.upstreams,
     find: unused,
@@ -76,28 +68,28 @@ function createWorld(upstreams: Upstream[]) {
     setOverride: unused,
     clearOverride: unused,
   };
-  const unified = createUnifiedService(
+  const scopes = { upstreamsOf: async () => world.upstreams };
+  const env = { SYMPHONY_MEMO_TOKEN: 'memo-secret' };
+  const unified = createServedGraph(
     {
-      upstreams: upstreamService,
-      concepts,
-      wiring,
-      changes,
-      upstreamEvents,
+      label: 'The unified API',
+      graphqlEndpoint: UNIFIED_ENDPOINT,
+      assemble: () =>
+        assemble({ upstreams: upstreamService, scopes, concepts, wiring, env, executeGraph: unused }, null),
       fetch: memo.fetch,
-      env: { SYMPHONY_MEMO_TOKEN: 'memo-secret' },
     },
     { recomposeDebounceMs: 10 },
   );
-  return { world, unified, changes, upstreamEvents, memo };
+  return { world, unified, memo };
 }
 
 /**
- * Serves a unified service's handler on an ephemeral port.
+ * Serves a graph's handler on an ephemeral port.
  *
- * @param unified - The service.
+ * @param unified - The graph.
  * @returns The endpoint's URL and a close.
  */
-async function serve(unified: UnifiedGatewayService): Promise<{ url: string; server: Server }> {
+async function serve(unified: ServedGraph): Promise<{ url: string; server: Server }> {
   const app = express();
   app.use(UNIFIED_ENDPOINT, express.json());
   app.all(UNIFIED_ENDPOINT, unified.handler);
@@ -124,7 +116,7 @@ async function post(url: string, query: string): Promise<{ status: number; body:
   return { status: response.status, body: await response.json() };
 }
 
-describe('the unified service', () => {
+describe('a served graph', () => {
   let built: ReturnType<typeof createWorld>;
   let url: string;
   let server: Server;
@@ -166,14 +158,9 @@ describe('the unified service', () => {
 
   it('coalesces a burst of changes into one composition, never two at once', async () => {
     const before = built.world.compositions;
-    await built.changes.emit({ reason: 'concept saved' });
-    await built.changes.emit({ reason: 'override set' });
-    await built.upstreamEvents.emit({
-      change: UpstreamChange.Refreshed,
-      id: 'x',
-      name: MEMO_UPSTREAM,
-      previousName: MEMO_UPSTREAM,
-    });
+    built.unified.requestRecompose('concept saved');
+    built.unified.requestRecompose('override set');
+    built.unified.requestRecompose('upstream refreshed');
     await built.unified.whenIdle();
     expect(built.world.compositions - before).toBe(1);
     built.unified.requestRecompose('one');
@@ -206,7 +193,7 @@ describe('the unified service', () => {
   });
 });
 
-describe('a unified service whose first composition fails', () => {
+describe('a served graph whose first composition fails', () => {
   it('reports failed, and serves 503 saying why', async () => {
     const built = createWorld([]);
     const { url, server } = await serve(built.unified);

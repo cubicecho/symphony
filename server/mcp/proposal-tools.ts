@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { type ConceptProposalRecord, ProposalSource, type Services } from '../core/services.ts';
 import { jsonResult } from './answers.ts';
+import { graphArg, graphFilter } from './graph-args.ts';
 import { guard } from './tool-kit.ts';
 
 /** How to get a smaller proposal answer. */
@@ -44,17 +45,24 @@ export function registerProposalTools(server: McpServer, services: Services): vo
     {
       title: 'Propose concepts',
       description:
-        "Drafts concepts from the upstreams' cached schemas: object types in two or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by id. Each draft has its definition (a member document that could not be written with confidence is left out), plain-language `reasons` with a confidence, and the concept validator's `problems`. `notReady` lists candidates that lack an id or a lookup. Nothing is stored: refine a draft and `submit_concept` it.",
+        "Drafts concepts from the upstreams' cached schemas: object types in two or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by id. Each draft has its definition (a member document that could not be written with confidence is left out), plain-language `reasons` with a confidence, and the concept validator's `problems`. `notReady` lists candidates that lack an id or a lookup. Nothing is stored: refine a draft and `submit_concept` it. A concept's members must all be in one graph (`list_graphs`).",
       inputSchema: {
         upstreams: z
           .array(z.string().min(1))
           .optional()
           .describe('Only these upstreams, by name. Left out for every upstream with a cached schema.'),
+        graph: graphArg.optional().describe("Only this graph's upstreams. Left out for every upstream."),
       },
       annotations: { readOnlyHint: true },
     },
-    guard('propose_concepts', async ({ upstreams }) =>
-      jsonResult(await services.conceptProposals.propose(upstreams), NARROW_PROPOSALS),
+    guard('propose_concepts', async ({ upstreams, graph }) =>
+      jsonResult(
+        await services.conceptProposals.propose({
+          ...(upstreams === undefined ? {} : { upstreams }),
+          ...(await graphFilter(services, graph)),
+        }),
+        NARROW_PROPOSALS,
+      ),
     ),
   );
 
@@ -70,6 +78,11 @@ export function registerProposalTools(server: McpServer, services: Services): vo
           .describe(
             'The concept as JSON: its name, fields and members, each member with its four documents (fetch, create, update, delete).',
           ),
+        graph: graphArg
+          .optional()
+          .describe(
+            'The graph it is for. May be left out while there is only one, or to revise a proposal in its graph.',
+          ),
         id: z
           .string()
           .min(1)
@@ -83,12 +96,13 @@ export function registerProposalTools(server: McpServer, services: Services): vo
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
-    guard('submit_concept', async ({ definition, id, note, source }) => {
+    guard('submit_concept', async ({ definition, graph, id, note, source }) => {
       const proposal = await services.conceptProposals.submit({
         definition,
         source: source ?? ProposalSource.Agent,
         ...(id === undefined ? {} : { id }),
         ...(note === undefined ? {} : { note }),
+        ...(graph === undefined ? {} : { graph }),
       });
       return jsonResult(proposalAnswer(proposal), 'Fix the problems listed first, then resubmit.');
     }),

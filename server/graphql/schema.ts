@@ -6,6 +6,8 @@ import { notFound } from '../core/errors.ts';
 import {
   type ConceptRecord,
   type DiscoveredUpstream,
+  type Graph,
+  type GraphScope,
   type ModuleRecord,
   ModuleStatus,
   type Page,
@@ -17,7 +19,7 @@ import {
   type Upstream,
 } from '../core/services.ts';
 import { conceptWarnings } from '../gateway/field-conflicts.ts';
-import { UNIFIED_ENDPOINT } from '../gateway/unified-service.ts';
+import { graphEndpoint, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';
 import type { EffectiveWiring, SourceWiring } from '../gateway/wiring.ts';
 import { PROPOSAL_TYPE_DEFS, withProposalResolvers } from './proposal-schema.ts';
 import { TYPE_DEFS } from './type-defs.ts';
@@ -91,6 +93,24 @@ async function requireModule(ctx: Context, id: string): Promise<ModuleRecord> {
 }
 
 /**
+ * Reads a `graph` argument that means the unified API when it is left out.
+ *
+ * @param ctx - The services.
+ * @param graph - The graph's id or name.
+ * @returns The scope.
+ * @throws NOT_FOUND.
+ */
+async function scopeOf(ctx: Context, graph: string | null | undefined): Promise<GraphScope> {
+  return graph == null ? null : (await ctx.graphs.resolve(graph)).id;
+}
+
+/** What adding or changing a graph takes, as the API names it. */
+interface GraphArgs {
+  name: string;
+  upstreamIds: string[];
+}
+
+/**
  * Builds the admin schema.
  *
  * @returns The executable schema; its context is the services.
@@ -112,10 +132,18 @@ export function buildSchema(): GraphQLSchema {
           newItemColumns: LAYOUT_DEFAULTS.newItemColumns,
           maxSourceChars: MODULE_DEFAULTS.maxSourceChars,
         }),
-        concepts: (_: unknown, _args: unknown, ctx: Context) => ctx.concepts.list(),
-        concept: (_: unknown, args: { idOrName: string }, ctx: Context) => ctx.concepts.find(args.idOrName),
-        sourceWiring: async (_: unknown, _args: unknown, ctx: Context) => (await ctx.wiring.effective()).wiring,
-        unifiedStatus: (_: unknown, _args: unknown, ctx: Context) => ctx.unified.status(),
+        graphs: (_: unknown, _args: unknown, ctx: Context) => ctx.graphs.list(),
+        graph: (_: unknown, args: { idOrName: string }, ctx: Context) => ctx.graphs.find(args.idOrName),
+        concepts: async (_: unknown, args: { graph?: string | null }, ctx: Context) =>
+          ctx.concepts.list((await scopeOf(ctx, args.graph)) ?? undefined),
+        concept: async (_: unknown, args: { idOrName: string; graph?: string | null }, ctx: Context) =>
+          ctx.concepts.find(args.idOrName, (await scopeOf(ctx, args.graph)) ?? undefined),
+        sourceWiring: async (_: unknown, args: { graph?: string | null }, ctx: Context) =>
+          (await ctx.wiring.effective(await scopeOf(ctx, args.graph))).wiring,
+        unifiedStatus: (_: unknown, _args: unknown, ctx: Context) => ({
+          ...ctx.unified.status(null),
+          endpoint: UNIFIED_ENDPOINT,
+        }),
         lanDiscovery: async (_: unknown, _args: unknown, ctx: Context) => ({
           enabled: ctx.lanUpstreams.enabled(),
           upstreams: await ctx.lanUpstreams.list(),
@@ -186,17 +214,41 @@ export function buildSchema(): GraphQLSchema {
         moveItem: (_: unknown, args: { id: string; offset: number }, ctx: Context) =>
           ctx.pages.moveItem(args.id, args.offset),
         removeItem: (_: unknown, args: { id: string }, ctx: Context) => ctx.pages.removeItem(args.id),
-        saveConcept: (_: unknown, args: { definition: unknown }, ctx: Context) => ctx.concepts.save(args.definition),
+        addGraph: (_: unknown, args: { input: GraphArgs }, ctx: Context) =>
+          ctx.graphs.add({ name: args.input.name, upstreams: args.input.upstreamIds }),
+        updateGraph: (_: unknown, args: { id: string; input: GraphArgs }, ctx: Context) =>
+          ctx.graphs.update(args.id, { name: args.input.name, upstreams: args.input.upstreamIds }),
+        deleteGraph: (_: unknown, args: { id: string }, ctx: Context) => ctx.graphs.remove(args.id),
+        saveConcept: async (_: unknown, args: { definition: unknown; graph?: string | null }, ctx: Context) => {
+          const graph = await ctx.graphs.resolve(args.graph ?? undefined);
+          return ctx.concepts.save(graph.id, args.definition);
+        },
         removeConcept: (_: unknown, args: { id: string }, ctx: Context) => ctx.concepts.remove(args.id),
-        setWiringOverride: (_: unknown, args: { source: string; override: unknown }, ctx: Context) =>
-          ctx.wiring.setOverride(args.source, args.override),
-        clearWiringOverride: (_: unknown, args: { source: string }, ctx: Context) =>
-          ctx.wiring.clearOverride(args.source),
+        setWiringOverride: async (
+          _: unknown,
+          args: { source: string; override: unknown; graph?: string | null },
+          ctx: Context,
+        ) => ctx.wiring.setOverride(await scopeOf(ctx, args.graph), args.source, args.override),
+        clearWiringOverride: async (_: unknown, args: { source: string; graph?: string | null }, ctx: Context) =>
+          ctx.wiring.clearOverride(await scopeOf(ctx, args.graph), args.source),
       },
       JSON: JsonScalar,
+      Graph: {
+        endpoint: (graph: Graph) => graphEndpoint(graph.name),
+        upstreams: async (graph: Graph, _args: unknown, ctx: Context) => {
+          const found = await Promise.all(graph.upstreamIds.map((id) => ctx.upstreams.find(id)));
+          return found.filter((upstream) => upstream !== null);
+        },
+        status: (graph: Graph, _args: unknown, ctx: Context) => ({
+          ...ctx.unified.status(graph.id),
+          endpoint: graphEndpoint(graph.name),
+        }),
+        createdAt: (graph: Graph) => graph.createdAt.toISOString(),
+      },
       Concept: {
+        graph: (concept: ConceptRecord, _args: unknown, ctx: Context) => ctx.graphs.resolve(concept.graphId),
         servable: (concept: ConceptRecord) => concept.problems.length === 0,
-        warnings: (concept: ConceptRecord, _args: unknown, ctx: Context) => conceptWarnings(ctx.wiring, concept.name),
+        warnings: (concept: ConceptRecord, _args: unknown, ctx: Context) => conceptWarnings(ctx.wiring, concept),
         createdAt: (concept: ConceptRecord) => concept.createdAt.toISOString(),
         updatedAt: (concept: ConceptRecord) => concept.updatedAt.toISOString(),
       },
@@ -214,7 +266,6 @@ export function buildSchema(): GraphQLSchema {
         SOURCE: UnifiedProblemKind.Source,
       },
       UnifiedStatus: {
-        endpoint: () => UNIFIED_ENDPOINT,
         composedAt: (status: UnifiedStatus) => status.composedAt?.toISOString() ?? null,
       },
       UnifiedError: {

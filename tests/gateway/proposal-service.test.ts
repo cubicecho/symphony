@@ -13,6 +13,7 @@ import { createConceptService } from '../../server/gateway/concept-service.ts';
 import { createProposalService } from '../../server/gateway/proposal-service.ts';
 import { createUpstreamService } from '../../server/upstreams/upstream-service.ts';
 import { openTestDatabase } from '../db.ts';
+import { createTestScopes } from '../fixtures/graphs.ts';
 import {
   createProposalUpstreams,
   PROPOSAL_SDLS,
@@ -28,12 +29,14 @@ let proposals: ConceptProposalService;
 beforeAll(async () => {
   opened = await openTestDatabase();
   upstreams = createUpstreamService({ db: opened.db, fetch: createProposalUpstreams().fetch });
-  concepts = createConceptService({ db: opened.db, upstreams });
-  proposals = createProposalService({ db: opened.db, upstreams, concepts });
+  const { graphs, scopes } = createTestScopes(opened.db, upstreams);
+  concepts = createConceptService({ db: opened.db, scopes, graphs });
+  proposals = createProposalService({ db: opened.db, upstreams, scopes, graphs, concepts });
   for (const [name] of PROPOSAL_SDLS) {
     await upstreams.add({ name, url: proposalUpstreamUrl(name), headers: [] });
   }
   await upstreams.add({ name: 'offline', url: 'http://offline.test/graphql', headers: [] });
+  await graphs.add({ name: 'stock', upstreams: PROPOSAL_SDLS.map(([name]) => name) });
 });
 afterAll(() => opened.close());
 
@@ -66,9 +69,11 @@ describe('concept proposals', () => {
   });
 
   it('proposes from named upstreams only, and refuses names it cannot use', async () => {
-    expect((await proposals.propose(['catalog', 'storefront'])).drafts).toEqual([]);
-    await expect(proposals.propose(['nowhere'])).rejects.toMatchObject({ extensions: { code: ErrorCode.NotFound } });
-    await expect(proposals.propose(['offline'])).rejects.toMatchObject({
+    expect((await proposals.propose({ upstreams: ['catalog', 'storefront'] })).drafts).toEqual([]);
+    await expect(proposals.propose({ upstreams: ['nowhere'] })).rejects.toMatchObject({
+      extensions: { code: ErrorCode.NotFound },
+    });
+    await expect(proposals.propose({ upstreams: ['offline'] })).rejects.toMatchObject({
       extensions: { code: ErrorCode.BadUserInput },
     });
   });
@@ -94,7 +99,7 @@ describe('concept proposals', () => {
   });
 
   it('accepts a pending proposal as a concept, and then refuses to change it', async () => {
-    const [pending] = await proposals.list(ProposalStatus.Pending);
+    const [pending] = await proposals.list({ status: ProposalStatus.Pending });
     if (pending === undefined) {
       throw new Error('No pending proposal.');
     }
@@ -118,14 +123,14 @@ describe('concept proposals', () => {
   });
 
   it('rejects with a reason, and lists by status', async () => {
-    const pending = await proposals.list(ProposalStatus.Pending);
+    const pending = await proposals.list({ status: ProposalStatus.Pending });
     const [broken] = pending;
     if (broken === undefined) {
       throw new Error('No pending proposal.');
     }
     const rejected = await proposals.reject(broken.id, 'Not an entity.');
     expect(rejected).toMatchObject({ status: ProposalStatus.Rejected, reason: 'Not an entity.' });
-    expect(await proposals.list(ProposalStatus.Pending)).toEqual([]);
+    expect(await proposals.list({ status: ProposalStatus.Pending })).toEqual([]);
     expect((await proposals.list()).map((one) => one.status).sort()).toEqual([
       ProposalStatus.Accepted,
       ProposalStatus.Rejected,

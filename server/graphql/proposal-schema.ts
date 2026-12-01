@@ -79,6 +79,8 @@ export const PROPOSAL_TYPE_DEFS = /* GraphQL */ `
   "A concept someone proposed. A person accepts it as a concept, or rejects it."
   type ConceptProposal {
     id: ID!
+    "The graph accepting it saves the concept in."
+    graph: Graph!
     "The definition's name; empty when it has none."
     name: String!
     "The definition as it was submitted."
@@ -102,22 +104,23 @@ export const PROPOSAL_TYPE_DEFS = /* GraphQL */ `
   }
 
   extend type Query {
-    "Drafts concepts from the upstreams' cached schemas, without storing anything. Every upstream with a cached schema when upstreams is left out."
-    proposeConcepts(upstreams: [String!]): ConceptProposals!
-    "Every proposal, newest first, or only those with one status."
-    conceptProposals(status: ConceptProposalStatus): [ConceptProposal!]!
+    "Drafts concepts from the upstreams' cached schemas, without storing anything. From every upstream with a cached schema, or only one graph's, or only the ones named."
+    proposeConcepts(upstreams: [String!], graph: String): ConceptProposals!
+    "Every proposal, newest first, or only those with one status, or in one graph."
+    conceptProposals(status: ConceptProposalStatus, graph: String): [ConceptProposal!]!
     conceptProposal(id: ID!): ConceptProposal
   }
 
   extend type Mutation {
-    "Checks a definition and stores it as a pending proposal, problems and all. Pass a pending proposal's id to revise it. The source is USER when left out."
+    "Checks a definition and stores it as a pending proposal, problems and all. Pass a pending proposal's id to revise it. The source is USER when left out, and graph may be left out while there is only one."
     submitConceptProposal(
       definition: JSON!
       id: ID
       note: String
       source: ConceptProposalSource
+      graph: String
     ): ConceptProposal!
-    "Saves a pending proposal as a concept, which recomposes the unified API, and marks it accepted. Refused with BAD_USER_INPUT and extensions.problems when the concept does not fit."
+    "Saves a pending proposal as a concept, which recomposes its graph, and marks it accepted. Refused with BAD_USER_INPUT and extensions.problems when the concept does not fit."
     acceptConceptProposal(id: ID!): ConceptProposal!
     rejectConceptProposal(id: ID!, reason: String): ConceptProposal!
   }
@@ -135,6 +138,18 @@ export function withProposalResolvers<R extends object>(resolvers: R): [R, Retur
 }
 
 /**
+ * Reads an optional `graph` argument as a filter.
+ *
+ * @param ctx - The services.
+ * @param graph - The graph's id or name.
+ * @returns The filter; empty when it is left out.
+ * @throws NOT_FOUND.
+ */
+async function graphFilter(ctx: Services, graph: string | null | undefined): Promise<{ graphId?: string }> {
+  return graph == null ? {} : { graphId: (await ctx.graphs.resolve(graph)).id };
+}
+
+/**
  * Builds the proposal resolvers.
  *
  * @returns Resolvers for the types and root fields in PROPOSAL_TYPE_DEFS.
@@ -142,16 +157,36 @@ export function withProposalResolvers<R extends object>(resolvers: R): [R, Retur
 function proposalResolvers() {
   return {
     Query: {
-      proposeConcepts: (_: unknown, args: { upstreams?: string[] | null }, ctx: Services) =>
-        ctx.conceptProposals.propose(args.upstreams ?? undefined),
-      conceptProposals: (_: unknown, args: { status?: ProposalStatus | null }, ctx: Services) =>
-        ctx.conceptProposals.list(args.status ?? undefined),
+      proposeConcepts: async (
+        _: unknown,
+        args: { upstreams?: string[] | null; graph?: string | null },
+        ctx: Services,
+      ) =>
+        ctx.conceptProposals.propose({
+          ...(args.upstreams == null ? {} : { upstreams: args.upstreams }),
+          ...(await graphFilter(ctx, args.graph)),
+        }),
+      conceptProposals: async (
+        _: unknown,
+        args: { status?: ProposalStatus | null; graph?: string | null },
+        ctx: Services,
+      ) =>
+        ctx.conceptProposals.list({
+          ...(args.status == null ? {} : { status: args.status }),
+          ...(await graphFilter(ctx, args.graph)),
+        }),
       conceptProposal: (_: unknown, args: { id: string }, ctx: Services) => ctx.conceptProposals.find(args.id),
     },
     Mutation: {
       submitConceptProposal: (
         _: unknown,
-        args: { definition: unknown; id?: string | null; note?: string | null; source?: ProposalSource | null },
+        args: {
+          definition: unknown;
+          id?: string | null;
+          note?: string | null;
+          source?: ProposalSource | null;
+          graph?: string | null;
+        },
         ctx: Services,
       ) =>
         ctx.conceptProposals.submit({
@@ -159,6 +194,7 @@ function proposalResolvers() {
           source: args.source ?? ProposalSource.User,
           ...(args.id == null ? {} : { id: args.id }),
           ...(args.note == null ? {} : { note: args.note }),
+          ...(args.graph == null ? {} : { graph: args.graph }),
         }),
       acceptConceptProposal: (_: unknown, args: { id: string }, ctx: Services) => ctx.conceptProposals.accept(args.id),
       rejectConceptProposal: (_: unknown, args: { id: string; reason?: string | null }, ctx: Services) =>
@@ -180,6 +216,7 @@ function proposalResolvers() {
       servable: (draft: ProposedConcept) => draft.problems.length === 0,
     },
     ConceptProposal: {
+      graph: (proposal: ConceptProposalRecord, _args: unknown, ctx: Services) => ctx.graphs.resolve(proposal.graphId),
       servable: (proposal: ConceptProposalRecord) => proposal.problems.length === 0,
       concept: (proposal: ConceptProposalRecord, _args: unknown, ctx: Services) =>
         proposal.conceptId === null ? null : ctx.concepts.find(proposal.conceptId),
