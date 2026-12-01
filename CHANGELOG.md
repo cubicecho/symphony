@@ -1,3 +1,9 @@
+## [2.0.1](https://github.com/cubicecho/symphony/compare/v2.0.0...v2.0.1) (2026-12-01)
+
+### Bug Fixes
+
+* survive an idle Postgres connection that drops ([3dd7120](https://github.com/cubicecho/symphony/commit/3dd7120b3ff4514dd85d45af84d98c0cc42017f9))
+
 # [2.0.0](https://github.com/cubicecho/symphony/compare/v1.4.0...v2.0.0) (2026-12-01)
 
 * feat!: group upstreams into graphs, each with its own concepts ([9a0f0cf](https://github.com/cubicecho/symphony/commit/9a0f0cf0f3bc3767338b073df19663f198fd6a05))
