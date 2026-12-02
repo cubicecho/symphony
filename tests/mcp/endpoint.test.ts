@@ -113,6 +113,7 @@ describe('/mcp', () => {
         'get_schema',
         'search_schema',
         'run_query',
+        'refresh_schema',
         'list_components',
         'get_component_docs',
         'get_module_contract',
@@ -176,6 +177,7 @@ describe('/mcp', () => {
     const result = await client.callTool({ name: 'get_schema', arguments: { upstream: 'empty' } });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('no cached schema');
+    expect(textOf(result)).toContain('refresh_schema');
   });
 
   it('suggests close upstream names', async () => {

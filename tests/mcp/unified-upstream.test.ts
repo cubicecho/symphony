@@ -79,4 +79,18 @@ describe('the upstream tools and the unified upstream', () => {
     const body = JSON.parse(await call('run_query', { upstream: UNIFIED_UPSTREAM_NAME, query: '{ memos { id } }' }));
     expect(body).toEqual({ data: { memos: [{ id: MEMO_ID }] } });
   });
+
+  it('refresh a stored upstream, saying whether its schema changed', async () => {
+    const result = JSON.parse(await call('refresh_schema', { upstream: MEMO_UPSTREAM }));
+    expect(result).toMatchObject({ name: MEMO_UPSTREAM, changed: false });
+    expect(result.typeCount).toBeGreaterThan(0);
+  });
+
+  it('refuse to refresh the unified API, naming the upstreams to refresh', async () => {
+    const result = await client.callTool({ name: 'refresh_schema', arguments: { upstream: UNIFIED_UPSTREAM_NAME } });
+    expect(result.isError).toBe(true);
+    const text = (result.content as { text: string }[])[0]?.text;
+    expect(text).toContain('the unified API');
+    expect(text).toContain(`Refresh the upstreams in it instead: ${MEMO_UPSTREAM}.`);
+  });
 });

@@ -41,7 +41,7 @@ export async function requireSchema(
   const upstream = await requireUpstream(services, idOrName);
   if (upstream.schema === null) {
     throw notFound(
-      `Upstream "${upstream.name}" has no cached schema: its introspection has not succeeded yet. A person can refresh it in Symphony.`,
+      `Upstream "${upstream.name}" has no cached schema: its introspection has not succeeded yet. Try \`refresh_schema\`.`,
     );
   }
   return { upstream, schema: upstream.schema };

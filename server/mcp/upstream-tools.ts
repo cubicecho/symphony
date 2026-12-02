@@ -1,10 +1,10 @@
-// The tools that read an upstream: what there is, its schema, and real data from it.
+// The tools that read an upstream (what there is, its schema, and real data from it) and refresh its schema.
 
 import { badInput } from '@cubicecho/server-kit/graphql';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { MCP_ANSWER_DEFAULTS } from '../core/defaults.ts';
-import type { Services } from '../core/services.ts';
+import type { Services, Upstream } from '../core/services.ts';
 import { isSubscriptionRequest } from '../upstreams/upstream-service.ts';
 import { jsonResult, textResult } from './answers.ts';
 import { printTypeWithNeighbours, searchSchema } from './schema-text.ts';
@@ -30,7 +30,27 @@ function refuseSubscription(query: string, operationName: string | undefined): v
 }
 
 /**
- * Registers list_upstreams, get_schema, search_schema and run_query.
+ * Refuses refreshing a graph or the unified API, naming the upstreams to refresh instead.
+ *
+ * @param services - The shared services.
+ * @param upstream - The built-in upstream asked for.
+ * @throws BAD_USER_INPUT, always.
+ */
+async function refuseBuiltInRefresh(services: Services, upstream: Upstream): Promise<never> {
+  const stored = (await services.upstreams.list()).filter((one) => one.builtIn !== true);
+  const graph = await services.graphs.find(upstream.id);
+  const members = graph === null ? stored : stored.filter((one) => graph.upstreamIds.includes(one.id));
+  const names = members.map((one) => one.name).join(', ');
+  const what = graph === null ? 'the unified API' : 'a graph';
+  const refreshThese =
+    members.length === 0 ? 'It has no upstreams yet.' : `Refresh the upstreams in it instead: ${names}.`;
+  throw badInput(
+    `"${upstream.name}" is ${what}: its schema is composed from its upstreams' schemas and follows them on its own. ${refreshThese}`,
+  );
+}
+
+/**
+ * Registers list_upstreams, get_schema, search_schema, run_query and refresh_schema.
  *
  * @param server - The MCP server.
  * @param services - The shared services.
@@ -139,6 +159,35 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
         operationName: operation_name ?? null,
       });
       return jsonResult(body, 'Select fewer fields, or pass a smaller page size (`first`, `limit`) in the query.');
+    }),
+  );
+
+  server.registerTool(
+    'refresh_schema',
+    {
+      title: 'Refresh an upstream schema',
+      description:
+        "Introspects an upstream again and caches the schema it answers, so `get_schema`, `search_schema`, `check_module` and the graphs that hold it see its current types. Use it when the API has changed since `fetchedAt` (`list_upstreams`), or when it has no cached schema yet. Returns its type count, when it was fetched, and whether the schema changed. A graph or `unified` can't be refreshed: refresh the upstreams in it, and it follows.",
+      inputSchema: { upstream: upstreamArg },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    guard('refresh_schema', async ({ upstream }) => {
+      const found = await requireUpstream(services, upstream);
+      if (found.builtIn === true) {
+        return refuseBuiltInRefresh(services, found);
+      }
+      const before = found.schema?.hash ?? null;
+      const refreshed = await services.upstreams.refresh(found.id);
+      const after = refreshed.schema?.hash ?? null;
+      return jsonResult(
+        {
+          name: refreshed.name,
+          typeCount: refreshed.schema?.typeCount ?? 0,
+          fetchedAt: refreshed.schema?.fetchedAt.toISOString() ?? null,
+          changed: before !== after,
+        },
+        '',
+      );
     }),
   );
 }
