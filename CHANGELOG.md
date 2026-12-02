@@ -1,3 +1,9 @@
+# [3.4.0](https://github.com/cubicecho/symphony/compare/v3.3.0...v3.4.0) (2026-12-02)
+
+### Features
+
+* stream subscriptions through graphs over SSE ([4da6c6a](https://github.com/cubicecho/symphony/commit/4da6c6a569b9b8f0f953efe3c1e6ad09bb4d0a45))
+
 # [3.3.0](https://github.com/cubicecho/symphony/compare/v3.2.0...v3.3.0) (2026-12-02)
 
 ### Features
