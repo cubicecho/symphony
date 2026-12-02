@@ -3,6 +3,7 @@ import './core/preflight.ts';
 import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
 import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
+import { stopOnSignals } from '@cubicecho/server-kit/http';
 import {
   databaseUrl,
   dbConnectTimeoutMs,
@@ -15,7 +16,6 @@ import {
 } from './core/config.ts';
 import { openDatabase } from './db/client.ts';
 import { createApp, WEB_DIST } from './http/app.ts';
-import { stopOnSignals } from './http/shutdown.ts';
 
 const opened = openDatabase(databaseUrl(), isProduction());
 // Before migrating, so a server that is too old is refused with nothing changed.
