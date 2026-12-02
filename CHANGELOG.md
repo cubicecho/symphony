@@ -1,3 +1,24 @@
+# [3.0.0](https://github.com/cubicecho/symphony/compare/v2.0.1...v3.0.0) (2026-12-02)
+
+* feat!: run on Postgres 18 with server-kit, and keep PGlite for tests ([6a31c7b](https://github.com/cubicecho/symphony/commit/6a31c7b76339d643ee8418146c48c303031f2a80))
+* feat!: take errors and operation limits from server-kit ([2828e50](https://github.com/cubicecho/symphony/commit/2828e50cb5492fcd8a8dd5c72bbb917973d589d8))
+* feat!: take the health check, static files and HTTP defaults from server-kit ([7ce49a0](https://github.com/cubicecho/symphony/commit/7ce49a0fe671f72ad48922ce2fe290db829eef5e))
+
+### Features
+
+* default ids to uuidv7 and check the schema's conventions ([7bf2092](https://github.com/cubicecho/symphony/commit/7bf2092e38fb4ba023e615de14eec9b298aca004))
+
+### BREAKING CHANGES
+
+* a failed /healthz no longer has an `error` field, and a
+  hashed asset that is gone is a 404 instead of the page.
+* an operation over the limits is answered with HTTP 400
+  and reads differently, and __typename no longer adds to its cost.
+* the built-in database is gone and DATABASE_URL is
+  required; data in DATA_DIR/pg has to be moved (README, "Upgrading from
+  Symphony 2"). Postgres 17 and older are refused. In production, TLS is
+  used to a Postgres on a public host unless the URL sets sslmode.
+
 ## [2.0.1](https://github.com/cubicecho/symphony/compare/v2.0.0...v2.0.1) (2026-12-01)
 
 ### Bug Fixes
