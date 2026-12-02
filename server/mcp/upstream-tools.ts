@@ -3,7 +3,7 @@
 import { badInput } from '@cubicecho/server-kit/graphql';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { MCP_DEFAULTS } from '../core/defaults.ts';
+import { MCP_ANSWER_DEFAULTS } from '../core/defaults.ts';
 import type { Services } from '../core/services.ts';
 import { isSubscriptionRequest } from '../upstreams/upstream-service.ts';
 import { jsonResult, textResult } from './answers.ts';
@@ -91,7 +91,7 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
     'search_schema',
     {
       title: 'Search an upstream schema',
-      description: `Finds types, fields, arguments and enum values whose name or description contains a text (any case), one line each, like \`Query.orders(first: Int, status: OrderStatus): [Order!]!  — Newest first.\`. At most ${MCP_DEFAULTS.maxSearchResults} lines; \`get_schema\` with a \`type\` gives the full definition.`,
+      description: `Finds types, fields, arguments and enum values whose name or description contains a text (any case), one line each, like \`Query.orders(first: Int, status: OrderStatus): [Order!]!  — Newest first.\`. At most ${MCP_ANSWER_DEFAULTS.maxSearchResults} lines; \`get_schema\` with a \`type\` gives the full definition.`,
       inputSchema: {
         upstream: upstreamArg,
         text: z.string().min(1).describe('A word or part of one: `order`, `status`, `createdAt`.'),
@@ -100,7 +100,7 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
     },
     guard('search_schema', async ({ upstream, text }) => {
       const { schema } = await requireSchema(services, upstream);
-      const { lines, omitted } = searchSchema(schema.schema, text, MCP_DEFAULTS.maxSearchResults);
+      const { lines, omitted } = searchSchema(schema.schema, text, MCP_ANSWER_DEFAULTS.maxSearchResults);
       if (lines.length === 0) {
         return textResult(
           `Nothing in the schema mentions "${text}". Try a shorter word, or \`get_schema\` with type \`Query\`.`,

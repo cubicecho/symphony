@@ -122,15 +122,15 @@ export const LAYOUT_DEFAULTS: Readonly<LayoutSettings> = Object.freeze({
   newItemColumns: 2,
 });
 
-/** Bounds on the MCP door. */
-export interface McpSettings {
+/** Bounds on what Symphony's MCP tools answer. The listing's own bounds are the kit's `MCP_DEFAULTS`. */
+export interface McpAnswerSettings {
   /** Largest text one tool answer may hold, in characters. Longer answers are cut with a note saying how to narrow them. */
   maxAnswerChars: number;
   /** Most matches `search_schema` returns. */
   maxSearchResults: number;
 }
 
-export const MCP_DEFAULTS: Readonly<McpSettings> = Object.freeze({
+export const MCP_ANSWER_DEFAULTS: Readonly<McpAnswerSettings> = Object.freeze({
   maxAnswerChars: 60_000,
   maxSearchResults: 40,
 });

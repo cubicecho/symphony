@@ -2,7 +2,7 @@
 
 import { errorMessage } from '@cubicecho/server-kit/graphql';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { MCP_DEFAULTS } from '../core/defaults.ts';
+import { MCP_ANSWER_DEFAULTS } from '../core/defaults.ts';
 
 /** Most close names a "did you mean" offers. */
 const MAX_SUGGESTIONS = 5;
@@ -24,7 +24,7 @@ const JSON_INDENT = 2;
  * @param [maxChars] - The budget, in characters.
  * @returns The text, or its start and a note when it is over the budget.
  */
-export function fitAnswer(text: string, narrow: string, maxChars: number = MCP_DEFAULTS.maxAnswerChars): string {
+export function fitAnswer(text: string, narrow: string, maxChars: number = MCP_ANSWER_DEFAULTS.maxAnswerChars): string {
   if (text.length <= maxChars) {
     return text;
   }
