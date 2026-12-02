@@ -35,7 +35,7 @@ claude mcp add --transport http symphony http://<symphony-host>:3000/mcp --heade
 
 Then ask for a module, for example "a module showing recent orders as a table".
 
-**The agent's tools:** `list_upstreams`, `get_schema`, `search_schema`, `run_query`, `list_components`, `get_component_docs`, `get_module_contract`, `check_module`, `submit_module`, `list_modules`, `get_module`, and `list_graphs` with the concept and wiring tools, which take a `graph`. People choose the graphs, in the web app.
+**The agent's tools:** `list_upstreams`, `get_schema`, `search_schema`, `run_query`, `refresh_schema`, `list_components`, `get_component_docs`, `get_module_contract`, `check_module`, `submit_module`, `list_modules`, `get_module`, and `list_graphs` with the concept and wiring tools, which take a `graph`. People choose the graphs, in the web app.
 
 **What it does with them:**
 

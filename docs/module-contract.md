@@ -266,7 +266,7 @@ const PEOPLE = gql.from('unified')`
 
 ## Workflow for an agent
 
-1. `list_upstreams`, then `get_schema` (whole, or one `type`) or `search_schema` to find the fields.
+1. `list_upstreams`, then `get_schema` (whole, or one `type`) or `search_schema` to find the fields. `refresh_schema` re-introspects an upstream whose API has changed.
 2. `run_query` to try a document and see real data before writing the component.
 3. `list_components` and `get_component_docs` for the shells you use.
 4. `submit_module` with the whole file and its `upstreams`, the default first. Read the errors, fix, and submit again with the same `id`
