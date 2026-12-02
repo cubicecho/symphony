@@ -3,6 +3,7 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { HTTP_DEFAULTS } from '@cubicecho/server-kit/http';
+import { checkMcpBudget } from '@cubicecho/server-kit/testing';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import express from 'express';
@@ -75,6 +76,8 @@ describe('/mcp', () => {
     await client.close();
     await new Promise((resolve) => running.server.close(resolve));
   });
+
+  checkMcpBudget(async () => (await client.listTools()).tools);
 
   it('refuses a call without a key', async () => {
     const response = await fetch(running.url, {
