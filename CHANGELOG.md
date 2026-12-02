@@ -1,3 +1,9 @@
+# [3.2.0](https://github.com/cubicecho/symphony/compare/v3.1.0...v3.2.0) (2026-12-02)
+
+### Features
+
+* filter modules with a multi-select of graphs and upstreams ([8d6a169](https://github.com/cubicecho/symphony/commit/8d6a169189ca289794da5e2e24029f50e34240c7))
+
 # [3.1.0](https://github.com/cubicecho/symphony/compare/v3.0.0...v3.1.0) (2026-12-02)
 
 ### Features
