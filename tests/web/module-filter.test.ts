@@ -1,12 +1,32 @@
-import { graphNamesOf, matchesFilter, toggleGraph } from '../../web/src/modules/module-filter.ts';
+import { graphChoicesOf, matchesFilter } from '../../web/src/modules/module-filter.ts';
 
 const ORDERS = { name: 'Order table', description: 'Recent orders', upstreams: [{ name: 'orders' }] };
 const SHOP = { name: 'Shop overview', description: '', upstreams: [{ name: 'shop' }, { name: 'orders' }] };
 const WEATHER = { name: 'Forecast', description: 'Next five days', upstreams: [{ name: 'weather' }] };
 
-describe('graphNamesOf', () => {
-  it('lists each name once, sorted', () => {
-    expect(graphNamesOf([SHOP, WEATHER, ORDERS])).toEqual(['orders', 'shop', 'weather']);
+describe('graphChoicesOf', () => {
+  it('lists each name once, the graphs first, each run sorted', () => {
+    const modules = [
+      {
+        upstreams: [
+          { name: 'weather', builtIn: false },
+          { name: 'work', builtIn: true },
+        ],
+      },
+      {
+        upstreams: [
+          { name: 'orders', builtIn: false },
+          { name: 'unified', builtIn: true },
+        ],
+      },
+      { upstreams: [{ name: 'orders', builtIn: false }] },
+    ];
+    expect(graphChoicesOf(modules)).toEqual([
+      { name: 'unified', builtIn: true },
+      { name: 'work', builtIn: true },
+      { name: 'orders', builtIn: false },
+      { name: 'weather', builtIn: false },
+    ]);
   });
 });
 
@@ -30,12 +50,5 @@ describe('matchesFilter', () => {
 
   it('needs both the text and a chosen graph', () => {
     expect(matchesFilter(ORDERS, { text: 'order', graphs: ['weather'] })).toBe(false);
-  });
-});
-
-describe('toggleGraph', () => {
-  it('adds a name, and takes it out again', () => {
-    expect(toggleGraph(['shop'], 'orders')).toEqual(['shop', 'orders']);
-    expect(toggleGraph(['shop', 'orders'], 'shop')).toEqual(['orders']);
   });
 });

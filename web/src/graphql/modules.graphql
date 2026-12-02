@@ -17,6 +17,7 @@ fragment ModuleSummaryFields on Module {
     id
     name
     proxyPath
+    builtIn
   }
 }
 

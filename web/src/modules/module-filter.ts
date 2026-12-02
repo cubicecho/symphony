@@ -13,15 +13,28 @@ interface FilterableModule {
   upstreams: readonly { name: string }[];
 }
 
+/** One graph or upstream a module reads, as the filter offers it. */
+export interface GraphChoice {
+  name: string;
+  /** True for a graph or the unified API; false for a plain upstream. */
+  builtIn: boolean;
+}
+
 /**
- * Every graph or upstream name the modules read, each once, sorted.
+ * Every graph and upstream the modules read, each once: the graphs first, then the plain
+ * upstreams, each run sorted by name.
  *
  * @param modules - The modules.
- * @returns Their names, for the filter's chips.
+ * @returns The choices, for the filter's dropdown.
  */
-export function graphNamesOf(modules: readonly FilterableModule[]): string[] {
-  const names = new Set(modules.flatMap((module) => module.upstreams.map((upstream) => upstream.name)));
-  return [...names].sort((a, b) => a.localeCompare(b));
+export function graphChoicesOf(
+  modules: readonly { upstreams: readonly { name: string; builtIn: boolean }[] }[],
+): GraphChoice[] {
+  const byName = new Map<string, GraphChoice>();
+  for (const upstream of modules.flatMap((module) => module.upstreams)) {
+    byName.set(upstream.name, { name: upstream.name, builtIn: upstream.builtIn });
+  }
+  return [...byName.values()].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name));
 }
 
 /**
@@ -44,15 +57,4 @@ export function matchesFilter(module: FilterableModule, filter: ModuleFilter): b
     .split(/\s+/)
     .filter((word) => word !== '');
   return words.every((word) => haystack.includes(word));
-}
-
-/**
- * Adds a name to the chosen ones, or takes it out if it is there.
- *
- * @param chosen - The names chosen now.
- * @param name - The chip pressed.
- * @returns The names chosen after.
- */
-export function toggleGraph(chosen: readonly string[], name: string): string[] {
-  return chosen.includes(name) ? chosen.filter((graph) => graph !== name) : [...chosen, name];
 }

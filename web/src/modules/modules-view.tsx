@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { Combobox } from '@/components/combobox';
 import { EmptyState } from '@/components/empty-state';
 import { List } from '@/components/list';
 import { ListItem } from '@/components/list-item';
@@ -9,10 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Plus, Search } from '@/components/ui/icons';
 import { SearchInput } from '@/components/ui/search-input';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { ToggleChip } from '@/components/ui/toggle-chip';
 import { Blocks } from '@/core/app-icons';
 import { McpNote } from './mcp-note.tsx';
-import { graphNamesOf, matchesFilter, toggleGraph } from './module-filter.ts';
+import { type GraphChoice, graphChoicesOf, matchesFilter } from './module-filter.ts';
 import { MODULE_STATUSES } from './module-statuses.ts';
 import { type ModuleSummary, useModules } from './use-modules.ts';
 
@@ -27,38 +27,37 @@ function upstreamNames(module: ModuleSummary): string {
 }
 
 interface ModuleFiltersProps {
-  /** Every graph or upstream name the modules read. */
-  graphs: string[];
-  /** The ones chosen. */
+  /** Every graph and upstream the modules read. */
+  choices: GraphChoice[];
+  /** The names chosen. */
   chosen: string[];
   onChosenChange: (chosen: string[]) => void;
   text: string;
   onTextChange: (text: string) => void;
 }
 
-/** The search box and a chip for each graph, over the list. */
-function ModuleFilters({ graphs, chosen, onChosenChange, text, onTextChange }: ModuleFiltersProps) {
+/** The search box and a multi-select of graphs and upstreams, over the list. */
+function ModuleFilters({ choices, chosen, onChosenChange, text, onTextChange }: ModuleFiltersProps) {
   return (
-    <div className="flex flex-col gap-2 self-stretch">
-      <SearchInput label="Search modules" placeholder="Search modules" value={text} onChangeText={onTextChange} />
-      {graphs.length < 2 ? null : (
-        // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, named as one group.
-        <div role="group" aria-label="Filter by graph" className="flex flex-wrap items-center gap-2">
-          {graphs.map((name) => (
-            <ToggleChip
-              key={name}
-              size="sm"
-              selected={chosen.includes(name)}
-              onClick={() => onChosenChange(toggleGraph(chosen, name))}
-            >
-              {name}
-            </ToggleChip>
-          ))}
-          {chosen.length === 0 ? null : (
-            <Button size="xs" variant="ghost" content="Clear" onClick={() => onChosenChange([])} />
-          )}
-        </div>
-      )}
+    <div className="flex flex-col gap-2 self-stretch sm:flex-row">
+      <div className="min-w-0 sm:flex-1">
+        <SearchInput label="Search modules" placeholder="Search modules" value={text} onChangeText={onTextChange} />
+      </div>
+      <Combobox
+        multiple
+        aria-label="Filter by graph or upstream"
+        popoverLabel="Graphs and upstreams"
+        searchPlaceholder="Find a graph or upstream"
+        placeholder="All graphs and upstreams"
+        className="sm:w-80"
+        value={chosen}
+        onValueChange={onChosenChange}
+        options={choices.map((choice) => ({
+          value: choice.name,
+          label: choice.name,
+          group: choice.builtIn ? 'Graphs' : 'Upstreams',
+        }))}
+      />
     </div>
   );
 }
@@ -69,9 +68,9 @@ export function ModulesView() {
   const modules = query.data ?? [];
   const [text, setText] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
-  const graphs = graphNamesOf(modules);
+  const choices = graphChoicesOf(modules);
   // A graph no module reads any more (its last one deleted) stops narrowing the list.
-  const picked = chosen.filter((name) => graphs.includes(name));
+  const picked = chosen.filter((name) => choices.some((choice) => choice.name === name));
   const shown = modules.filter((module) => matchesFilter(module, { text, graphs: picked }));
   const newButton = (
     <Button size="sm" variant="info" iconSlot={<Plus />} content="New module" linkSlot={<Link to="/modules/new" />} />
@@ -85,7 +84,7 @@ export function ModulesView() {
       headerContentSlot={
         modules.length === 0 ? undefined : (
           <ModuleFilters
-            graphs={graphs}
+            choices={choices}
             chosen={picked}
             onChosenChange={setChosen}
             text={text}
@@ -113,7 +112,7 @@ export function ModulesView() {
             <EmptyState
               icon={Search}
               title="No module matches"
-              description="Try other words, or another graph."
+              description="Try other words, or other graphs and upstreams."
               actionSlot={
                 <Button
                   size="sm"
