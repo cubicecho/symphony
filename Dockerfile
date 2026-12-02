@@ -15,7 +15,8 @@ CMD ["npm", "test"]
 FROM node:26-slim AS runtime
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# PGlite is for tests. npm installs it anyway, as an optional peer of drizzle-orm.
+RUN npm ci --omit=dev && rm -rf node_modules/@electric-sql && npm cache clean --force
 
 # The server isn't compiled. Its sources are the build output. Migrations run on boot.
 COPY server server
