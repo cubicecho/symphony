@@ -1,7 +1,8 @@
 // The concept subgraph: the generated SDL with the engine's resolvers behind it, as one executable schema.
+
+import { badInput } from '@cubicecho/server-kit/graphql';
 import { GraphQLScalarType, type GraphQLSchema, valueFromASTUntyped } from 'graphql';
 import { createSchema } from 'graphql-yoga';
-import { badInput } from '../core/errors.ts';
 import { type Concept, ID_FIELD, memberApp, memberArgumentName, memberEnumValue } from './concept.ts';
 import { createConceptEngine, type ExecuteUpstream, type FieldValues, isRecord } from './engine.ts';
 import { conceptNames, generateConceptSdl, SERVED_CONCEPTS_FIELD } from './generate.ts';

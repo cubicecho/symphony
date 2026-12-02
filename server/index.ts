@@ -2,31 +2,42 @@
 import './core/preflight.ts';
 import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
-import { sql } from 'drizzle-orm';
-import { databaseUrl, dataDir, dbConnectTimeoutMs, host, lanAdvertise, mcpKey, port, version } from './core/config.ts';
-import { errorMessage } from './core/errors.ts';
+import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
+import {
+  databaseUrl,
+  dbConnectTimeoutMs,
+  host,
+  isProduction,
+  lanAdvertise,
+  mcpKey,
+  port,
+  version,
+} from './core/config.ts';
 import { openDatabase } from './db/client.ts';
-import { waitForDatabase } from './db/wait.ts';
 import { createApp, WEB_DIST } from './http/app.ts';
 import { stopOnSignals } from './http/shutdown.ts';
 
-const opened = openDatabase({ databaseUrl: databaseUrl(), dataDir: dataDir() });
-if (opened.isPostgres) {
-  try {
-    await waitForDatabase(opened.db, { connectTimeoutMs: dbConnectTimeoutMs() });
-  } catch (error) {
-    console.error(`[db] cannot reach Postgres at ${opened.location}: ${errorMessage(error)}`);
+const opened = openDatabase(databaseUrl(), isProduction());
+// Before migrating, so a server that is too old is refused with nothing changed.
+try {
+  await prepareDatabase(opened.db, {
+    url: databaseUrl(),
+    isProduction: isProduction(),
+    connectTimeoutMs: dbConnectTimeoutMs(),
+  });
+} catch (error) {
+  if (error instanceof DatabaseBootError) {
+    console.error(`[db] ${error.message}`);
     process.exit(1);
   }
+  throw error;
 }
 await opened.migrate();
-console.log(`[db] ${opened.isPostgres ? 'Postgres' : 'PGlite'} at ${opened.location}`);
 
 const key = mcpKey();
 const { app, gateways, streams, lanUpstreams } = createApp({
   db: opened.db,
   mcpKey: key,
-  checkDatabase: () => opened.db.execute(sql`select 1`),
   dist: WEB_DIST,
 });
 // Off unless LAN_ADVERTISE=true. The catalog and the card are served either way.

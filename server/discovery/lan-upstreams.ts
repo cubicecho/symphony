@@ -2,7 +2,7 @@
 // hosts and reads their services documents; this keeps what it found, says where each stands against the stored
 // upstreams, adds one when the operator asks, and moves a linked upstream's URL when its API moves.
 import type { GraphqlServiceWatchHandlers, LanGraphqlService } from '@cubicecho/graphql-mdns-discovery/mdns';
-import { badInput, conflict, errorMessage, notFound } from '../core/errors.ts';
+import { badInput, conflict, errorMessage, notFound } from '@cubicecho/server-kit/graphql';
 import {
   type DiscoveredUpstream,
   DiscoveredUpstreamState,

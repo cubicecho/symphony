@@ -2,7 +2,6 @@
 // proxy runs it in-process, it can't be changed, and its modules are re-checked whenever a recompose changes it,
 // including modules that read it beside a stored upstream.
 import type { AddressInfo } from 'node:net';
-import { sql } from 'drizzle-orm';
 import { buildClientSchema, getIntrospectionQuery, type IntrospectionQuery, printSchema } from 'graphql';
 import { ErrorCode } from '../../server/core/errors.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
@@ -94,7 +93,6 @@ beforeAll(async () => {
   const built = createApp({
     db: opened.db,
     mcpKey: 'test-key',
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: createMemoUpstream().fetch,
   });
   gateways = built.gateways;

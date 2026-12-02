@@ -1,6 +1,5 @@
 import type { AddressInfo } from 'node:net';
 import { cardConnection, parseAiCatalog, parseServerCard } from '@cubicecho/mcp-discovery';
-import { sql } from 'drizzle-orm';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { discoveryEndpoints } from '../../server/discovery/endpoints.ts';
 import { createApp } from '../../server/http/app.ts';
@@ -14,7 +13,7 @@ let close: () => void = () => {};
 
 beforeAll(async () => {
   opened = await openTestDatabase();
-  const { app } = createApp({ db: opened.db, mcpKey: KEY, checkDatabase: () => opened.db.execute(sql`select 1`) });
+  const { app } = createApp({ db: opened.db, mcpKey: KEY });
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -1,13 +1,7 @@
 // The environment, read in one place. Every getter falls back to a group in defaults.ts.
 import { readFileSync } from 'node:fs';
-import {
-  DATABASE_DEFAULTS,
-  DISCOVERY_DEFAULTS,
-  HTTP_DEFAULTS,
-  STORE_DEFAULTS,
-  SUBSCRIPTION_DEFAULTS,
-  type SubscriptionSettings,
-} from './defaults.ts';
+import { DATABASE_DEFAULTS } from '@cubicecho/server-kit/db';
+import { DISCOVERY_DEFAULTS, SERVER_DEFAULTS, SUBSCRIPTION_DEFAULTS, type SubscriptionSettings } from './defaults.ts';
 
 /** A postgres:// (or postgresql://) URL. Anything else in DATABASE_URL is refused by preflight. */
 export const POSTGRES_URL = /^postgres(ql)?:\/\//;
@@ -70,34 +64,25 @@ function envPositiveInteger(name: string, fallback: number): number {
 /**
  * The port to listen on.
  *
- * @returns `PORT`, or `HTTP_DEFAULTS.port`.
+ * @returns `PORT`, or `SERVER_DEFAULTS.port`.
  */
 export function port(): number {
-  return envInteger(process.env.PORT, HTTP_DEFAULTS.port);
+  return envInteger(process.env.PORT, SERVER_DEFAULTS.port);
 }
 
 /**
  * The address to listen on.
  *
- * @returns `HOST`, or `HTTP_DEFAULTS.host`.
+ * @returns `HOST`, or `SERVER_DEFAULTS.host`.
  */
 export function host(): string {
-  return process.env.HOST || HTTP_DEFAULTS.host;
+  return process.env.HOST || SERVER_DEFAULTS.host;
 }
 
 /**
- * Where the built-in database lives.
+ * Where Postgres is.
  *
- * @returns `DATA_DIR`, or `STORE_DEFAULTS.dataDir`.
- */
-export function dataDir(): string {
-  return process.env.DATA_DIR || STORE_DEFAULTS.dataDir;
-}
-
-/**
- * The Postgres server, when one is used.
- *
- * @returns `DATABASE_URL`, or empty for the built-in PGlite.
+ * @returns `DATABASE_URL`. Preflight has refused an empty one.
  */
 export function databaseUrl(): string {
   return process.env.DATABASE_URL ?? '';
@@ -165,12 +150,12 @@ export function lanDiscover(): boolean {
 /**
  * Express's `trust proxy`.
  *
- * @returns `TRUST_PROXY` read as a boolean, a hop count or a list, or `HTTP_DEFAULTS.trustProxy`.
+ * @returns `TRUST_PROXY` read as a boolean, a hop count or a list, or `SERVER_DEFAULTS.trustProxy`.
  */
 export function trustProxy(): boolean | number | string {
   const raw = process.env.TRUST_PROXY ?? '';
   if (raw === '') {
-    return HTTP_DEFAULTS.trustProxy;
+    return SERVER_DEFAULTS.trustProxy;
   }
   if (raw === 'true' || raw === 'false') {
     return raw === 'true';

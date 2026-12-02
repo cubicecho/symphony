@@ -1,12 +1,13 @@
 // Concept proposals: drafts the proposer makes from the upstreams' schemas, and definitions agents and people
 // submit. A submit is checked like a concept save but stored whatever it finds, so the submitter can revise it by
 // id until it passes; accepting is a person's step, and saves it through the concept service.
+
+import { badInput, conflict, notFound } from '@cubicecho/server-kit/graphql';
 import { and, desc, eq } from 'drizzle-orm';
 import { GraphQLError } from 'graphql';
 import { proposeConcepts } from '../concepts/propose.ts';
 import type { ConceptProblem } from '../concepts/validate.ts';
 import { UUID_PATTERN } from '../core/consts.ts';
-import { badInput, conflict, notFound } from '../core/errors.ts';
 import {
   type ConceptProposalRecord,
   type ConceptProposalService,

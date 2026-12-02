@@ -4,12 +4,14 @@
 // wiring names. A source's overrides follow it through a rename (key and `upstream` both) and are deleted when it is,
 // so they never land on a different source that later takes the name. One for a source that has left the scope is
 // kept and not applied. The concept subgraph's override has no row to follow and is only ever cleared by hand.
+
+import { badInput, errorMessage, notFound } from '@cubicecho/server-kit/graphql';
 import { and, eq, isNull } from 'drizzle-orm';
 import { buildSchema, type GraphQLSchema } from 'graphql';
 import { z } from 'zod';
 import type { Concept } from '../concepts/concept.ts';
 import { generateConceptSdl } from '../concepts/generate.ts';
-import { badInput, errorMessage, notFound } from '../core/errors.ts';
+import { badInputWith } from '../core/errors.ts';
 import type { EventFeed } from '../core/events.ts';
 import {
   type ConceptService,
@@ -67,7 +69,7 @@ function parseOverride(source: string, value: unknown): WiringOverride {
   const parsed = wiringOverrideInput.safeParse(value);
   if (parsed.success === false) {
     const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || '(override)'}: ${issue.message}`);
-    throw badInput(`The wiring override is not valid: ${issues.join(' ')}`, { issues });
+    throw badInputWith(`The wiring override is not valid: ${issues.join(' ')}`, { issues });
   }
   const namesOtherSource = parsed.data.upstream !== undefined && parsed.data.upstream !== source;
   if (namesOtherSource) {

@@ -1,25 +1,16 @@
-/** How the HTTP server listens and stops. */
-export interface HttpSettings {
+/** How the server listens. */
+export interface ServerSettings {
   /** Port to listen on. `PORT` overrides it. */
   port: number;
   /** Address to listen on. `HOST` overrides it. The LAN by default, so an agent on another machine can reach /mcp. */
   host: string;
-  /** Largest request body, in the form express parses. Module sources arrive in it. */
-  bodyLimit: string;
-  /** How long in-flight requests get to finish on shutdown, in seconds. */
-  drainSeconds: number;
-  /** When shutdown gives up and exits, in seconds. Below Docker's 10 s stop grace. */
-  shutdownDeadlineSeconds: number;
   /** Express `trust proxy`. `TRUST_PROXY` overrides it. */
   trustProxy: boolean | number | string;
 }
 
-export const HTTP_DEFAULTS: Readonly<HttpSettings> = Object.freeze({
+export const SERVER_DEFAULTS: Readonly<ServerSettings> = Object.freeze({
   port: 3000,
   host: '0.0.0.0',
-  bodyLimit: '1mb',
-  drainSeconds: 5,
-  shutdownDeadlineSeconds: 8,
   trustProxy: false,
 });
 
@@ -36,55 +27,14 @@ export const DISCOVERY_DEFAULTS: Readonly<DiscoverySettings> = Object.freeze({
   lanDiscover: false,
 });
 
-/** Bounds on one operation against Symphony's own admin API. */
-export interface OperationLimitSettings {
-  /** Deepest selection allowed. */
-  maxDepth: number;
-  /** Most aliases in one document. */
-  maxAliases: number;
-  /** Highest cost an operation may have. */
-  maxCost: number;
-  /** Cost of a field with no hint of its own. */
-  defaultFieldCost: number;
+/** How the server leaves Postgres. Reaching it is the kit's `DATABASE_DEFAULTS`. */
+export interface PoolSettings {
+  /** How long running queries get at shutdown before they are cancelled, in seconds. */
+  closeTimeoutSeconds: number;
 }
 
-export const OPERATION_LIMIT_DEFAULTS: Readonly<OperationLimitSettings> = Object.freeze({
-  maxDepth: 8,
-  maxAliases: 15,
-  maxCost: 10_000,
-  defaultFieldCost: 1,
-});
-
-/** Where the server keeps what it writes. */
-export interface StoreSettings {
-  /** Directory holding the built-in database (`pg/`). `DATA_DIR` overrides it. Relative to the working directory. */
-  dataDir: string;
-}
-
-export const STORE_DEFAULTS: Readonly<StoreSettings> = Object.freeze({
-  dataDir: 'data',
-});
-
-/** How the server reaches its database (server/db/). */
-export interface DatabaseSettings {
-  /** How long boot waits for Postgres before giving up, in milliseconds. `DB_CONNECT_TIMEOUT_MS` overrides it. */
-  connectTimeoutMs: number;
-  /** The wait before the first retry, in milliseconds. */
-  firstRetryDelayMs: number;
-  /** The longest wait between two retries, in milliseconds. */
-  maxRetryDelayMs: number;
-  /** How much the wait grows after each failed attempt. */
-  retryBackoffFactor: number;
-  /** The folder under DATA_DIR where the built-in database (PGlite) keeps its files. */
-  pgliteDirName: string;
-}
-
-export const DATABASE_DEFAULTS: Readonly<DatabaseSettings> = Object.freeze({
-  connectTimeoutMs: 60_000,
-  firstRetryDelayMs: 500,
-  maxRetryDelayMs: 5_000,
-  retryBackoffFactor: 2,
-  pgliteDirName: 'pg',
+export const POOL_DEFAULTS: Readonly<PoolSettings> = Object.freeze({
+  closeTimeoutSeconds: 1,
 });
 
 /** How Symphony talks to a wrapped (upstream) GraphQL API. */

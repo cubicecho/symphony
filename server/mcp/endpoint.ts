@@ -1,8 +1,8 @@
 // The /mcp endpoint: Streamable HTTP, stateless (a fresh server and transport per POST), behind a key.
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Request, RequestHandler, Response } from 'express';
-import { errorMessage } from '../core/errors.ts';
 import type { Services } from '../core/services.ts';
 import { HttpStatus } from '../core/wire.ts';
 import { createSymphonyMcpServer } from './server.ts';
@@ -13,9 +13,6 @@ export const MCP_ENDPOINT = '/mcp';
 
 /** What an Authorization header's value starts with. */
 const BEARER_PREFIX = 'Bearer ';
-
-/** Statuses this endpoint sends that wire.ts does not list. */
-const McpHttpStatus = { MethodNotAllowed: 405, ServerError: 500 } as const;
 
 /** JSON-RPC's code for an error inside the server. */
 const JSON_RPC_INTERNAL_ERROR = -32603;
@@ -97,7 +94,7 @@ async function handlePost(services: Services, version: string, request: Request,
   } catch (error) {
     console.error(LOG_TAG, `request failed: ${errorMessage(error)}`);
     if (response.headersSent === false) {
-      response.status(McpHttpStatus.ServerError).json({
+      response.status(HttpStatus.InternalServerError).json({
         jsonrpc: '2.0',
         error: { code: JSON_RPC_INTERNAL_ERROR, message: 'Internal server error' },
         id: null,
@@ -125,7 +122,7 @@ export function createMcpHandler(services: Services, options: McpHandlerOptions)
     const isPost = request.method === POST;
     if (isPost === false) {
       response
-        .status(McpHttpStatus.MethodNotAllowed)
+        .status(HttpStatus.MethodNotAllowed)
         .set('Allow', POST)
         .json({ error: 'This MCP endpoint is stateless: send every message as a POST.' });
       return;

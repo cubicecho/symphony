@@ -1,4 +1,6 @@
 // What get_schema and search_schema say about an upstream's cached schema.
+
+import { notFound } from '@cubicecho/server-kit/graphql';
 import {
   type GraphQLArgument,
   type GraphQLField,
@@ -15,7 +17,6 @@ import {
   isUnionType,
   printType,
 } from 'graphql';
-import { notFound } from '../core/errors.ts';
 import { didYouMean } from './answers.ts';
 
 /** What separates a search line's signature from its description. */

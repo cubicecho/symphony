@@ -1,9 +1,11 @@
 // In-memory Services for the MCP tests: one upstream over the fixture schema, modules in a map, and a
 // compile that fails on a marker so errors can be followed through.
+
+import { notFound } from '@cubicecho/server-kit/graphql';
 import { buildSchema } from 'graphql';
 import { createComponentCatalog } from '../../server/catalog/catalog.ts';
 import { proposeConcepts } from '../../server/concepts/propose.ts';
-import { badInput, notFound } from '../../server/core/errors.ts';
+import { badInputWith } from '../../server/core/errors.ts';
 import {
   type ComponentCatalog,
   type ConceptProposalRecord,
@@ -198,7 +200,7 @@ export function createFakeServices(
           const problems = [
             { concept: '', member: null, operation: null, message: 'name: Required', line: null, column: null },
           ];
-          throw badInput('The concepts cannot be served.\n- name: Required', { problems });
+          throw badInputWith('The concepts cannot be served.\n- name: Required', { problems });
         }
         const now = new Date();
         const record: ConceptRecord = {

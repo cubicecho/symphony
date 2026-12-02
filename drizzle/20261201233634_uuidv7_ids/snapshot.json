@@ -1,0 +1,320 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "7c9f658e-5a58-4bba-b618-b3d971737a3a",
+  "prevIds": [
+    "ac000f9c-f2a1-4255-8b40-afb6a2df7444"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "items",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.items.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.items",
+        "n|sch|public",
+        "n|col|public.items.id"
+      ],
+      "sqlHash": "64b9d0b2fe83089a"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "modules",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.modules.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public",
+        "n|col|public.modules.id"
+      ],
+      "sqlHash": "d586df38c78d19ea"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "upstreams",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.upstreams.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.upstreams",
+        "n|sch|public",
+        "n|col|public.upstreams.id"
+      ],
+      "sqlHash": "0c7db86980a8d916"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "concepts",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.concepts.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.concepts",
+        "n|sch|public",
+        "n|col|public.concepts.id"
+      ],
+      "sqlHash": "91268c6589cd53db"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "concept_proposals",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.concept_proposals.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.concept_proposals",
+        "n|sch|public",
+        "n|col|public.concept_proposals.id"
+      ],
+      "sqlHash": "0291e183c2444108"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "graphs",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.graphs.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.graphs",
+        "n|sch|public",
+        "n|col|public.graphs.id"
+      ],
+      "sqlHash": "c7cb22ba09cdba63"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "wiring_overrides",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.wiring_overrides.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.wiring_overrides",
+        "n|sch|public",
+        "n|col|public.wiring_overrides.id"
+      ],
+      "sqlHash": "63da9be4273e34c6"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "concept_proposals",
+        "ix_concept_proposals_graph"
+      ],
+      "writes": [
+        "s|idx|public.ix_concept_proposals_graph",
+        "n|idx|public.ix_concept_proposals_graph",
+        "e|idx|public.ix_concept_proposals_graph",
+        "n|rel|public.ix_concept_proposals_graph"
+      ],
+      "reads": [
+        "n|tbl|public.concept_proposals",
+        "n|sch|public",
+        "n|col|public.concept_proposals.graph_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "concept_proposals",
+        "ix_concept_proposals_concept"
+      ],
+      "writes": [
+        "s|idx|public.ix_concept_proposals_concept",
+        "n|idx|public.ix_concept_proposals_concept",
+        "e|idx|public.ix_concept_proposals_concept",
+        "n|rel|public.ix_concept_proposals_concept"
+      ],
+      "reads": [
+        "n|tbl|public.concept_proposals",
+        "n|sch|public",
+        "n|col|public.concept_proposals.concept_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "items",
+        "ix_items_module"
+      ],
+      "writes": [
+        "s|idx|public.ix_items_module",
+        "n|idx|public.ix_items_module",
+        "e|idx|public.ix_items_module",
+        "n|rel|public.ix_items_module"
+      ],
+      "reads": [
+        "n|tbl|public.items",
+        "n|sch|public",
+        "n|col|public.items.module_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "concept_proposals",
+        "name": "ix_concept_proposals_graph",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "graph_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "concept_proposals",
+        "name": "ix_concept_proposals_concept",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "concept_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "items",
+        "name": "ix_items_module",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "module_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"items\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"modules\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"upstreams\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"concepts\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"concept_proposals\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"graphs\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"wiring_overrides\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    }
+  ]
+}

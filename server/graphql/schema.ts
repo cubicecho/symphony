@@ -1,8 +1,9 @@
 // The admin API's resolvers over the shared services. Agents reach the same services through /mcp.
+
+import { notFound } from '@cubicecho/server-kit/graphql';
 import { GraphQLScalarType, type GraphQLSchema, valueFromASTUntyped } from 'graphql';
 import { createSchema } from 'graphql-yoga';
 import { LAYOUT_DEFAULTS, MODULE_DEFAULTS } from '../core/defaults.ts';
-import { notFound } from '../core/errors.ts';
 import {
   type ConceptRecord,
   type DiscoveredUpstream,

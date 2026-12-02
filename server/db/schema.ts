@@ -1,21 +1,9 @@
 // Symphony's tables: the upstream APIs it wraps and their cached schemas, the modules written against
 // them, the pages modules are placed on, the graphs upstreams are grouped in, and the concepts and wiring each graph
 // is composed from.
-import { randomUUIDv7 } from 'node:crypto';
+import { id, moment, timestamps } from '@cubicecho/server-kit/columns';
 import { sql } from 'drizzle-orm';
-import {
-  boolean,
-  check,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  primaryKey,
-  text,
-  timestamp,
-  unique,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, unique, uuid } from 'drizzle-orm/pg-core';
 import type { ConceptProblem } from '../concepts/validate.ts';
 import type { WiringOverride } from '../gateway/wiring.ts';
 
@@ -35,13 +23,13 @@ export interface StoredCompileError {
 
 /** A GraphQL API Symphony wraps. */
 export const upstreams = pgTable('upstreams', {
-  id: uuid('id').primaryKey().defaultRandom(),
+  id: id(),
   name: text('name').notNull().unique(),
   url: text('url').notNull(),
   headers: jsonb('headers').$type<StoredHeader[]>().notNull().default(sql`'[]'::jsonb`),
   /** The LAN discovery key (`<mDNS instance>/<service name>`) it was added from, so a moved API's URL can follow it. */
   discoveredKey: text('discovered_key').unique(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: moment('created_at').notNull().defaultNow(),
 });
 
 /** The last introspection of an upstream. One row per upstream, replaced on refresh. */
@@ -56,14 +44,14 @@ export const upstreamSchemas = pgTable('upstream_schemas', {
   /** sha256 of the SDL, so a refresh can tell whether anything changed. */
   hash: text('hash').notNull(),
   typeCount: integer('type_count').notNull(),
-  fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+  fetchedAt: moment('fetched_at').notNull().defaultNow(),
 });
 
 /** A UI module: one TSX file over one or more upstreams (`module_upstreams`), and what its last compile made of it. */
 export const modules = pgTable(
   'modules',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
     source: text('source').notNull(),
@@ -74,11 +62,7 @@ export const modules = pgTable(
     errors: jsonb('errors').$type<StoredCompileError[]>().notNull().default(sql`'[]'::jsonb`),
     /** Goes up by one on every save, so the browser's copy of the code can be cached by version. */
     version: integer('version').notNull().default(1),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    ...timestamps(),
   },
   (table) => [check('ck_modules_status', sql`${table.status} in ('READY', 'FAILED')`)],
 );
@@ -108,11 +92,9 @@ export const moduleUpstreams = pgTable(
  * the graphs, oldest first, and the upstreams in none of them.
  */
 export const graphs = pgTable('graphs', {
-  id: uuid('id')
-    .primaryKey()
-    .$defaultFn(() => randomUUIDv7()),
+  id: id(),
   name: text('name').notNull().unique(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: moment('created_at').notNull().defaultNow(),
 });
 
 /** The upstreams in each graph. One upstream may be in several. */
@@ -139,17 +121,13 @@ export const graphUpstreams = pgTable(
 export const concepts = pgTable(
   'concepts',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     graphId: uuid('graph_id')
       .notNull()
       .references(() => graphs.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     definition: jsonb('definition').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    ...timestamps(),
   },
   (table) => [unique('uq_concepts_graph_name').on(table.graphId, table.name)],
 );
@@ -162,14 +140,12 @@ export const concepts = pgTable(
 export const wiringOverrides = pgTable(
   'wiring_overrides',
   {
-    id: uuid('id')
-      .primaryKey()
-      .$defaultFn(() => randomUUIDv7()),
+    id: id(),
     /** Null for the unified API's own wiring. */
     graphId: uuid('graph_id').references(() => graphs.id, { onDelete: 'cascade' }),
     source: text('source').notNull(),
     override: jsonb('override').$type<WiringOverride>().notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
+    updatedAt: moment('updated_at')
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
@@ -182,14 +158,14 @@ export const pages = pgTable('pages', {
   slug: text('slug').primaryKey(),
   title: text('title').notNull(),
   position: integer('position').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: moment('created_at').notNull().defaultNow(),
 });
 
 /** A module placed on a page. */
 export const items = pgTable(
   'items',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     pageSlug: text('page_slug')
       .notNull()
       .references(() => pages.slug, { onDelete: 'cascade' }),
@@ -200,7 +176,11 @@ export const items = pgTable(
     columnSpan: integer('column_span').notNull(),
     fullWidth: boolean('full_width').notNull().default(false),
   },
-  (table) => [index('ix_items_page').on(table.pageSlug), check('ck_items_column_span', sql`${table.columnSpan} >= 1`)],
+  (table) => [
+    index('ix_items_page').on(table.pageSlug),
+    index('ix_items_module').on(table.moduleId),
+    check('ck_items_column_span', sql`${table.columnSpan} >= 1`),
+  ],
 );
 
 /**
@@ -210,7 +190,7 @@ export const items = pgTable(
 export const conceptProposals = pgTable(
   'concept_proposals',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     /** The graph accepting it saves the concept in. */
     graphId: uuid('graph_id')
       .notNull()
@@ -229,14 +209,12 @@ export const conceptProposals = pgTable(
     reason: text('reason'),
     /** The concept accepting it saved. */
     conceptId: uuid('concept_id').references(() => concepts.id, { onDelete: 'set null' }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    ...timestamps(),
   },
   (table) => [
     index('ix_concept_proposals_status').on(table.status),
+    index('ix_concept_proposals_graph').on(table.graphId),
+    index('ix_concept_proposals_concept').on(table.conceptId),
     check('ck_concept_proposals_status', sql`${table.status} in ('pending', 'accepted', 'rejected')`),
     check('ck_concept_proposals_source', sql`${table.source} in ('generated', 'agent', 'user')`),
   ],

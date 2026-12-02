@@ -2,7 +2,6 @@
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { sql } from 'drizzle-orm';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
 import { UNIFIED_UPSTREAM_ID, UNIFIED_UPSTREAM_NAME } from '../../server/gateway/unified-names.ts';
@@ -35,7 +34,6 @@ beforeAll(async () => {
   const built = createApp({
     db: opened.db,
     mcpKey: KEY,
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: createMemoUpstream().fetch,
   });
   gateways = built.gateways;

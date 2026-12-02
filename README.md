@@ -18,6 +18,7 @@ The rules a module follows, and the `symphony` runtime it imports, are in
 ```sh
 npm install
 cp .env.example .env        # set SYMPHONY_MCP_KEY (openssl rand -hex 32)
+npm run db:up               # Postgres 18 in Docker, on :5436
 npm run dev                 # web on http://localhost:3000, API on :8787
 npm run fixture:upstream    # optional: a sample shop API on :4100 to wrap
 ```
@@ -94,10 +95,26 @@ the same trust Symphony already places in the network it listens on.
 - **Modules run in the page itself.** There is no iframe sandbox. The compiler only allows the imports listed in the contract, but module code can do anything page script can.
 - **Header secrets.** Header values may say `${env:SYMPHONY_…}`. The reference is stored, and the value is filled in only when a request goes out.
 
+## Upgrading from Symphony 2
+
+Symphony 3 runs on Postgres 18 or later and has no built-in database. **It starts empty until you move your data.** The
+old data stays where it was: `DATA_DIR/pg`, which in Docker is the `symphony_symphony_data` volume
+(`docker volume ls`).
+
+To move it, stop Symphony and copy that folder out. From a checkout with `npm install` run, dump the copy and load it
+into the new, empty database before Symphony first starts:
+
+```sh
+node scripts/dump-pglite.ts <copy of DATA_DIR>/pg > symphony.sql
+docker compose up -d --wait postgres
+docker compose exec -T postgres psql -U symphony -d symphony -v ON_ERROR_STOP=1 < symphony.sql
+docker compose up -d
+```
+
 ## Layout
 
 ```
-server/   Express + graphql-yoga + drizzle (PGlite in DATA_DIR, or Postgres via DATABASE_URL)
+server/   Express + graphql-yoga + drizzle on Postgres 18 (DATABASE_URL). PGlite is for tests only
   upstreams/  introspection, schema cache, proxy, header secrets
   modules/    compile pipeline (babel parse → import allowlist → gql validation → esbuild) and storage
   pages/      pages and placed items

@@ -1,7 +1,6 @@
 // Concept proposals through the whole app: propose over the admin API, submit the draft, revise it, accept it, and
 // the unified API then serves the concept.
 import type { AddressInfo } from 'node:net';
-import { sql } from 'drizzle-orm';
 import { ErrorCode } from '../../server/core/errors.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
@@ -44,7 +43,6 @@ beforeAll(async () => {
   const built = createApp({
     db: opened.db,
     mcpKey: 'test-key',
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: createProposalUpstreams().fetch,
   });
   gateways = built.gateways;

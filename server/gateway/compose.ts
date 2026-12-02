@@ -1,3 +1,4 @@
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import {
   composeSubgraphs,
   createFederationTransform,
@@ -19,7 +20,6 @@ import {
   print,
   specifiedDirectives,
 } from 'graphql';
-import { errorMessage } from '../core/errors.ts';
 import { type LoadContext, meshLogger } from './logger.ts';
 import { IN_PROCESS_TRANSPORT, type MergeKey, type Source, type SourceRenames } from './sources.ts';
 

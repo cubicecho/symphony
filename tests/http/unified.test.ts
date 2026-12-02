@@ -1,7 +1,6 @@
 // A graph through the whole app: a concept saved over the admin API recomposes it, and /unified/<name>/graphql then
 // serves it merged with its member upstream, wired from the concept. The unified API follows.
 import type { AddressInfo } from 'node:net';
-import { sql } from 'drizzle-orm';
 import { ErrorCode } from '../../server/core/errors.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
@@ -44,7 +43,6 @@ beforeAll(async () => {
   const built = createApp({
     db: opened.db,
     mcpKey: 'test-key',
-    checkDatabase: () => opened.db.execute(sql`select 1`),
     fetch: createMemoUpstream().fetch,
   });
   gateways = built.gateways;

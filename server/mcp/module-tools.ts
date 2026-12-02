@@ -1,7 +1,8 @@
 // The tools that check, store and read modules.
+
+import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { badInput, notFound } from '../core/errors.ts';
 import type { Services } from '../core/services.ts';
 import type { StoredCompileError } from '../db/schema.ts';
 import { jsonResult, textResult } from './answers.ts';

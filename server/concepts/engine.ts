@@ -8,7 +8,7 @@
 //
 // Every entity has one Symphony UUID, the same in every member. Each id a caller sends is checked and
 // lower-cased before any upstream is called; a create without one mints it.
-import { badInput, errorMessage, notFound } from '../core/errors.ts';
+import { badInput, errorMessage, notFound } from '@cubicecho/server-kit/graphql';
 import type { GraphQLRequest, GraphQLResponseBody } from '../core/services.ts';
 import {
   type Concept,

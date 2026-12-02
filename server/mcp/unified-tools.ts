@@ -1,8 +1,9 @@
 // The tools that shape the graphs and the unified API: the graphs, their concepts, the wiring that lines sources up,
 // and how composing went.
+
+import { notFound } from '@cubicecho/server-kit/graphql';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { notFound } from '../core/errors.ts';
 import type { ConceptRecord, Services } from '../core/services.ts';
 import { conceptWarnings } from '../gateway/field-conflicts.ts';
 import { graphEndpoint, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';

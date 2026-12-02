@@ -29,10 +29,6 @@ COPY --from=builder /app/dist dist
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOST=0.0.0.0
-# The built-in database. Created and owned by node before VOLUME, so a new named volume is writable.
-ENV DATA_DIR=/data
-RUN mkdir -p /data && chown node:node /data
-VOLUME /data
 EXPOSE 3000
 USER node
 

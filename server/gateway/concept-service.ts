@@ -4,6 +4,8 @@
 // Stored definitions follow their upstreams through a rename: each member that names the old upstream is rewritten
 // to the new name, keeping its member name (`app`) so the unified API's names stay put. A removed upstream is left
 // in the definitions, where it shows as a located problem until the user edits the concept.
+
+import { badInput } from '@cubicecho/server-kit/graphql';
 import { and, eq } from 'drizzle-orm';
 import type { GraphQLSchema } from 'graphql';
 import type { z } from 'zod';
@@ -11,7 +13,7 @@ import { type Concept, conceptSchema } from '../concepts/concept.ts';
 import { ConceptValidationError } from '../concepts/subgraph.ts';
 import { type ConceptProblem, validateConcepts } from '../concepts/validate.ts';
 import { UUID_PATTERN } from '../core/consts.ts';
-import { badInput } from '../core/errors.ts';
+import { badInputWith } from '../core/errors.ts';
 import type { EventFeed } from '../core/events.ts';
 import {
   type ConceptRecord,
@@ -271,7 +273,7 @@ export function createConceptService(deps: ConceptServiceDeps): ConceptService {
       const upstreams = await deps.scopes.upstreamsOf(graphId);
       const { concept, problems } = readDefinition(definition, upstreams);
       if (concept === null || problems.length > 0) {
-        throw badInput(new ConceptValidationError(problems).message, { problems });
+        throw badInputWith(new ConceptValidationError(problems).message, { problems });
       }
       const values = { graphId, name: concept.name, definition };
       const [row] = await db

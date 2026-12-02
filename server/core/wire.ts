@@ -1,16 +1,11 @@
-/** HTTP status codes this server sends or checks. */
+import { HttpStatus as KitHttpStatus } from '@cubicecho/server-kit/http';
+
+/** HTTP status codes this server sends or checks: the kit's, and what it does not list. */
 export const HttpStatus = {
-  Ok: 200,
-  Found: 302,
-  NotModified: 304,
-  BadRequest: 400,
+  ...KitHttpStatus,
   Unauthorized: 401,
-  Forbidden: 403,
-  NotFound: 404,
-  PayloadTooLarge: 413,
   TooManyRequests: 429,
   BadGateway: 502,
-  ServiceUnavailable: 503,
 } as const;
 export type HttpStatus = (typeof HttpStatus)[keyof typeof HttpStatus];
 

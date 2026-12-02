@@ -1,8 +1,9 @@
 // The tools that read an upstream: what there is, its schema, and real data from it.
+
+import { badInput } from '@cubicecho/server-kit/graphql';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { MCP_DEFAULTS } from '../core/defaults.ts';
-import { badInput } from '../core/errors.ts';
 import type { Services } from '../core/services.ts';
 import { isSubscriptionRequest } from '../upstreams/upstream-service.ts';
 import { jsonResult, textResult } from './answers.ts';

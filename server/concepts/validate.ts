@@ -8,6 +8,8 @@
 // - Any other variable binds nothing: it is left out of the request, so it must be nullable or have a default.
 // The documents adapt each upstream's input shape to the concept (`openAccount(input: { handle: $slug })`),
 // and aliases in the fetch selection adapt its output (`{ name: displayName }`).
+
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import {
   type DocumentNode,
   type FieldNode,
@@ -27,7 +29,6 @@ import {
   type VariableDefinitionNode,
   validate,
 } from 'graphql';
-import { errorMessage } from '../core/errors.ts';
 import {
   CONCEPT_OPERATIONS,
   type Concept,
