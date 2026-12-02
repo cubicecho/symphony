@@ -1,3 +1,9 @@
+# [3.1.0](https://github.com/cubicecho/symphony/compare/v3.0.0...v3.1.0) (2026-12-02)
+
+### Features
+
+* search and filter the modules list by graph ([4303e2b](https://github.com/cubicecho/symphony/commit/4303e2b8c3d5ab8b047e04bc226f869e41bf25c1))
+
 # [3.0.0](https://github.com/cubicecho/symphony/compare/v2.0.1...v3.0.0) (2026-12-02)
 
 * feat!: run on Postgres 18 with server-kit, and keep PGlite for tests ([6a31c7b](https://github.com/cubicecho/symphony/commit/6a31c7b76339d643ee8418146c48c303031f2a80))
