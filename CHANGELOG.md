@@ -1,3 +1,9 @@
+# [3.3.0](https://github.com/cubicecho/symphony/compare/v3.2.0...v3.3.0) (2026-12-02)
+
+### Features
+
+* let agents refresh an upstream's schema over MCP ([7b70782](https://github.com/cubicecho/symphony/commit/7b7078223bdf5ee679fad7c1d422f5e9179d1939))
+
 # [3.2.0](https://github.com/cubicecho/symphony/compare/v3.1.0...v3.2.0) (2026-12-02)
 
 ### Features
