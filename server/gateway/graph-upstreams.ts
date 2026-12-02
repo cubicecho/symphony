@@ -1,7 +1,8 @@
 // The unified API and the graphs as upstreams modules can be written against. They are built in: they have no
 // upstream row, so they are added by decorating the upstream service the admin API, /mcp, /proxy and the modules see.
 // The gateways themselves compose from the undecorated service, so none composes from its own output.
-import { badInput, conflict } from '@cubicecho/server-kit/graphql';
+import { badInput, conflict, errorMessage } from '@cubicecho/server-kit/graphql';
+import { GraphQLError } from 'graphql';
 import { ErrorCode } from '../core/errors.ts';
 import type {
   Graph,
@@ -11,7 +12,7 @@ import type {
   UpstreamInput,
   UpstreamService,
 } from '../core/services.ts';
-import { errorBody, isSubscriptionRequest, refusalOf } from '../upstreams/upstream-service.ts';
+import { errorBody, isSubscriptionRequest, ProxyTransport, refusalOf } from '../upstreams/upstream-service.ts';
 import type { GraphGateways } from './graph-gateways.ts';
 import type { Scopes } from './scopes.ts';
 import type { ServedGraph } from './served-graph.ts';
@@ -23,13 +24,13 @@ export interface GraphUpstreamsDeps {
   upstreams: UpstreamService;
   graphs: GraphService;
   scopes: Pick<Scopes, 'graphUpstream'>;
-  gateways: Pick<GraphGateways, 'find'> & { unified: Pick<ServedGraph, 'servedSchema' | 'execute'> };
+  gateways: Pick<GraphGateways, 'find'> & { unified: Pick<ServedGraph, 'servedSchema' | 'execute' | 'subscribe'> };
 }
 
 /** A built-in upstream and what answers for it; nothing does for a graph that is not served yet. */
 interface BuiltIn {
   upstream: Upstream;
-  gateway: Pick<ServedGraph, 'execute'> | null;
+  gateway: Pick<ServedGraph, 'execute' | 'subscribe'> | null;
 }
 
 /**
@@ -42,16 +43,22 @@ export function isUnifiedUpstream(idOrName: string): boolean {
   return idOrName === UNIFIED_UPSTREAM_ID || idOrName === UNIFIED_UPSTREAM_NAME;
 }
 
+/** Refuses a subscription to the unified API, which doesn't stream them; the graphs do. */
+const UNIFIED_SUBSCRIPTION_REFUSAL: GraphQLResponseBody = errorBody(
+  `The ${UNIFIED_UPSTREAM_NAME} API does not stream subscriptions yet. Subscribe through the graph or upstream that serves the field: tag the document gql.from('<graph or upstream>').`,
+  ErrorCode.BadUserInput,
+);
+
 /**
- * Refuses a subscription to a built-in upstream, which doesn't stream them.
+ * Says that a built-in upstream has nothing to check a request against yet.
  *
  * @param name - The upstream's name.
- * @returns The body, naming where to subscribe instead.
+ * @returns The body.
  */
-function subscriptionRefusal(name: string): GraphQLResponseBody {
+function noSchemaBody(name: string): GraphQLResponseBody {
   return errorBody(
-    `The ${name} API does not stream subscriptions yet. Subscribe through the upstream that serves the field: tag the document gql.from('<upstream>').`,
-    ErrorCode.BadUserInput,
+    `The ${name} API has no schema yet: no composition has succeeded. Its status in the admin API says why.`,
+    ErrorCode.UpstreamFailed,
   );
 }
 
@@ -159,7 +166,23 @@ export function withGraphUpstreams(deps: GraphUpstreamsDeps): UpstreamService {
       if (builtIn === null) {
         return upstreams.subscribe(id, request, options);
       }
-      return { isOpen: false, body: subscriptionRefusal(builtIn.upstream.name) };
+      const { upstream, gateway } = builtIn;
+      if (isUnifiedUpstream(upstream.id)) {
+        return { isOpen: false, body: UNIFIED_SUBSCRIPTION_REFUSAL };
+      }
+      if (upstream.schema === null || gateway === null) {
+        return { isOpen: false, body: noSchemaBody(upstream.name) };
+      }
+      const refusal = refusalOf(upstream.name, upstream.schema, request, ProxyTransport.Stream);
+      if (refusal !== null) {
+        return { isOpen: false, body: refusal };
+      }
+      try {
+        return await gateway.subscribe(request, options);
+      } catch (error) {
+        const code = error instanceof GraphQLError ? String(error.extensions.code) : ErrorCode.UpstreamFailed;
+        return { isOpen: false, body: errorBody(errorMessage(error), code) };
+      }
     },
 
     execute: async (id, request) => {
@@ -168,15 +191,13 @@ export function withGraphUpstreams(deps: GraphUpstreamsDeps): UpstreamService {
         return upstreams.execute(id, request);
       }
       const { upstream, gateway } = builtIn;
-      // Refused the same way whether it came as JSON or as a stream, so the caller isn't sent to SSE in vain.
-      if (isSubscriptionRequest(request)) {
-        return subscriptionRefusal(upstream.name);
+      // Refused the same way whether it came as JSON or as a stream, so the caller isn't sent to SSE in vain. A graph's
+      // subscription sent as JSON is refused by refusalOf, which says to stream it.
+      if (isUnifiedUpstream(upstream.id) && isSubscriptionRequest(request)) {
+        return UNIFIED_SUBSCRIPTION_REFUSAL;
       }
       if (upstream.schema === null || gateway === null) {
-        return errorBody(
-          `The ${upstream.name} API has no schema yet: no composition has succeeded. Its status in the admin API says why.`,
-          ErrorCode.UpstreamFailed,
-        );
+        return noSchemaBody(upstream.name);
       }
       return refusalOf(upstream.name, upstream.schema, request) ?? gateway.execute(request);
     },

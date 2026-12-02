@@ -62,6 +62,10 @@ function inProcessTransport(getSources: () => readonly Source[]): Transport {
 /**
  * Builds the gateway's transports: HTTP for GraphQL sources, REST for OpenAPI sources, in-process for schemas and graphs.
  *
+ * Subscriptions to a GraphQL source go over SSE only: the HTTP transport's executor asks for `text/event-stream`
+ * whenever a supergraph's `@transport` carries no `subscriptions` option, and composition never adds one. That
+ * option is where `graphql-ws` would go, for upstreams that only stream over a WebSocket.
+ *
  * @param getSources - Reads the sources being served.
  * @returns The `transports` option.
  * @throws {Error} From the getter, for a kind no source produces.

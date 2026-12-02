@@ -145,8 +145,9 @@ function RunLog({ runId }: { runId: string | null }) {
   once, as JSON, whatever the request accepts.
 - **Limits.** Symphony closes a stream that has had no event for a while (5 minutes by default; the module then
   reconnects), refuses one over its stream limits, and ends one whose event is too large.
-- **Not through `unified` or a graph.** The built-in APIs don't stream subscriptions yet: tag the document
-  `gql.from('<upstream>')` for the upstream that serves the field.
+- **Through a graph or an upstream, not `unified`.** Tag the document `gql.from('<graph>')` or
+  `gql.from('<upstream>')`. A graph follows the member upstream's subscription over SSE; when the graph recomposes,
+  its open streams end without completing and the module reconnects. The unified API doesn't stream subscriptions yet.
 - **Agents can't subscribe.** `run_query` refuses subscription documents. To see the same data, run the upstream's
   snapshot query, one that returns what happened so far (Task Server's `run_events(runId, afterSeq)`).
 

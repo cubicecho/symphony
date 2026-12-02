@@ -261,21 +261,54 @@ export function refusalOf(
 /**
  * Reads one `next` event's data as an execution result.
  *
- * @param upstream - The upstream, for the message.
- * @param upstream.name - Its name.
+ * @param name - What sent it, for the message.
  * @param data - The event's data.
- * @param secrets - Redacts the message.
+ * @param redact - Scrubs secrets from the message.
  * @returns The result.
  * @throws UPSTREAM_FAILED when it is not JSON.
  */
-function parseEvent(upstream: { name: string }, data: string, secrets: SecretResolver): GraphQLResponseBody {
+function parseEvent(name: string, data: string, redact: (message: string) => string): GraphQLResponseBody {
   try {
     return JSON.parse(data) as GraphQLResponseBody;
   } catch {
-    throw upstreamFailed(
-      secrets.redact(`${upstream.name} sent an event that is not JSON: ${data.slice(0, NOT_JSON_PREVIEW_CHARS)}`),
-    );
+    throw upstreamFailed(redact(`${name} sent an event that is not JSON: ${data.slice(0, NOT_JSON_PREVIEW_CHARS)}`));
   }
+}
+
+/**
+ * Follows a GraphQL over SSE stream, yielding each `next` result. Used for an upstream's stream and for a graph's,
+ * which its gateway serves in-process.
+ *
+ * @param name - What is streaming, for the messages: an upstream's name, or a graph's label.
+ * @param body - The stream. Leaving the loop early cancels it, which closes the connection under it.
+ * @param options - The largest event read, and the signal that closes the stream.
+ * @param [redact] - Scrubs secrets from the messages; nothing is scrubbed when left out.
+ * @returns The results, ending when the stream sends `complete`.
+ * @throws UPSTREAM_FAILED when the stream ends without `complete`, fails, or carries an event that is too large or
+ * not JSON.
+ */
+export async function* followResults(
+  name: string,
+  body: ReadableStream<Uint8Array>,
+  options: SubscribeOptions,
+  redact: (message: string) => string = (message) => message,
+): AsyncGenerator<GraphQLResponseBody> {
+  try {
+    for await (const event of readServerSentEvents(body, options)) {
+      if (event.event === SseEvent.Complete) {
+        return;
+      }
+      if (event.event === SseEvent.Next) {
+        yield parseEvent(name, event.data, redact);
+      }
+    }
+  } catch (error) {
+    if (error instanceof GraphQLError) {
+      throw error;
+    }
+    throw upstreamFailed(redact(`The stream from ${name} failed: ${errorMessage(error)}`));
+  }
+  throw upstreamFailed(`${name} closed the stream without completing it.`);
 }
 
 /** A schema as the cache keeps it, without when it was fetched. */
@@ -509,43 +542,8 @@ export function createUpstreamService(
     if (isStream === false || response.body === null) {
       return { isOpen: false, body: await readGraphQLBody(row, response, secrets) };
     }
-    return { isOpen: true, events: streamEvents(row, response.body, options, secrets) };
+    return { isOpen: true, events: followResults(row.name, response.body, options, secrets.redact) };
   };
-
-  /**
-   * Follows an upstream's stream, yielding each `next` result.
-   *
-   * @param row - The upstream, for the messages.
-   * @param body - The stream. Leaving the loop early cancels it, which closes the upstream connection.
-   * @param options - The largest event read, and the signal that closes the stream.
-   * @param secrets - Redacts the messages.
-   * @returns The results, ending when the upstream sends `complete`.
-   * @throws UPSTREAM_FAILED when the stream ends without `complete`, fails, or carries an event that is too large or
-   * not JSON.
-   */
-  async function* streamEvents(
-    row: UpstreamRow,
-    body: ReadableStream<Uint8Array>,
-    options: SubscribeOptions,
-    secrets: SecretResolver,
-  ): AsyncGenerator<GraphQLResponseBody> {
-    try {
-      for await (const event of readServerSentEvents(body, options)) {
-        if (event.event === SseEvent.Complete) {
-          return;
-        }
-        if (event.event === SseEvent.Next) {
-          yield parseEvent(row, event.data, secrets);
-        }
-      }
-    } catch (error) {
-      if (error instanceof GraphQLError) {
-        throw error;
-      }
-      throw upstreamFailed(secrets.redact(`${row.name}'s stream failed: ${errorMessage(error)}`));
-    }
-    throw upstreamFailed(`${row.name} closed the stream without completing it.`);
-  }
 
   return {
     list: async () => {

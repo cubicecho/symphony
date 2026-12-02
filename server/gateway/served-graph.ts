@@ -15,13 +15,16 @@ import {
   type CachedSchema,
   type GraphQLRequest,
   type GraphQLResponseBody,
+  type SubscribeOptions,
   type UnifiedError,
   type UnifiedProblem,
   UnifiedState,
   type UnifiedStatus,
+  type UpstreamStream,
 } from '../core/services.ts';
 import { HttpStatus } from '../core/wire.ts';
-import { describeIntrospection, errorBody } from '../upstreams/upstream-service.ts';
+import { EVENT_STREAM } from '../upstreams/sse.ts';
+import { describeIntrospection, errorBody, followResults } from '../upstreams/upstream-service.ts';
 import type { Assembly } from './assembly.ts';
 import { type CompositionIssue, composeSupergraph, type Supergraph, SupergraphCompositionError } from './compose.ts';
 import type { FieldConflict } from './field-conflicts.ts';
@@ -67,6 +70,18 @@ export interface ServedGraph {
    * @returns The response body; a body with `errors` while nothing is served.
    */
   execute(request: GraphQLRequest): Promise<GraphQLResponseBody>;
+  /**
+   * Opens one subscription on the served supergraph in-process, over SSE. The gateway follows each member upstream's
+   * subscription over SSE too. It is not validated here: graph-upstreams.ts does that against `servedSchema`.
+   *
+   * A recomposition cuts open streams once the old gateway generation has drained (`swapDrainMs`): they end without
+   * completing, so a client reconnects to the new one.
+   *
+   * @param request - The subscription.
+   * @param options - The signal that closes it, and the largest event read.
+   * @returns The open stream, or the gateway's refusal when it answered without streaming.
+   */
+  subscribe(request: GraphQLRequest, options: SubscribeOptions): Promise<UpstreamStream>;
   /** Serves it over HTTP: 503 until the first composition succeeds. Mount it behind express.json. */
   handler: RequestHandler;
   /** Stops recomposing and closes the gateway. */
@@ -217,28 +232,66 @@ export function createServedGraph(deps: ServedGraphDeps, overrides: Partial<Gate
     );
   };
 
+  /** @returns The body answered while nothing is served. */
+  const notServingBody = (): GraphQLResponseBody =>
+    errorBody(
+      `${label} is not serving yet: no composition has succeeded. Its status in the admin API says why.`,
+      ErrorCode.UpstreamFailed,
+    );
+
   /**
    * Sends one request to the served supergraph through the runtime's fetch handler.
+   *
+   * @param serving - The gateway serving now.
+   * @param request - The request.
+   * @param accept - What the answer may be: JSON, or an event stream for a subscription.
+   * @param [signal] - Aborting it ends the request, and a stream with it.
+   * @returns The runtime's response.
+   */
+  const sendInProcess = async (
+    serving: UnifiedGateway,
+    request: GraphQLRequest,
+    accept: string,
+    signal?: AbortSignal,
+  ): Promise<Response> =>
+    serving.runtime.fetch(`${IN_PROCESS_ORIGIN}${graphqlEndpoint.replace(PATTERN_SEGMENT, IN_PROCESS_SEGMENT)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept },
+      body: JSON.stringify(request),
+      ...(signal ? { signal } : {}),
+    });
+
+  /**
+   * Runs one request on the served supergraph and reads its JSON answer.
    *
    * @param request - The request.
    * @returns The response body.
    */
   const executeInProcess = async (request: GraphQLRequest): Promise<GraphQLResponseBody> => {
     if (gateway === null) {
-      return errorBody(
-        `${label} is not serving yet: no composition has succeeded. Its status in the admin API says why.`,
-        ErrorCode.UpstreamFailed,
-      );
+      return notServingBody();
     }
-    const response = await gateway.runtime.fetch(
-      `${IN_PROCESS_ORIGIN}${graphqlEndpoint.replace(PATTERN_SEGMENT, IN_PROCESS_SEGMENT)}`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(request),
-      },
-    );
+    const response = await sendInProcess(gateway, request, 'application/json');
     return (await response.json()) as GraphQLResponseBody;
+  };
+
+  /**
+   * Opens one subscription on the served supergraph.
+   *
+   * @param request - The subscription.
+   * @param options - The signal that closes it, and the largest event read.
+   * @returns The open stream, or the gateway's refusal.
+   */
+  const subscribeInProcess = async (request: GraphQLRequest, options: SubscribeOptions): Promise<UpstreamStream> => {
+    if (gateway === null) {
+      return { isOpen: false, body: notServingBody() };
+    }
+    const response = await sendInProcess(gateway, request, EVENT_STREAM, options.signal);
+    const isStream = response.ok && (response.headers.get('content-type') ?? '').startsWith(EVENT_STREAM);
+    if (isStream === false || response.body === null) {
+      return { isOpen: false, body: (await response.json()) as GraphQLResponseBody };
+    }
+    return { isOpen: true, events: followResults(label, response.body, options) };
   };
 
   /**
@@ -315,6 +368,8 @@ export function createServedGraph(deps: ServedGraphDeps, overrides: Partial<Gate
     servedSchema: () => served,
 
     execute: executeInProcess,
+
+    subscribe: subscribeInProcess,
 
     whenIdle: async () => {
       while (timer !== null || running !== null) {

@@ -26,6 +26,7 @@ let runs: RunFixture;
 let streams: StreamProxy;
 let base = '';
 let upstreamId = '';
+let graphId = '';
 let close: () => void = () => {};
 
 /**
@@ -98,6 +99,9 @@ beforeAll(async () => {
   close = () => server.close();
   const upstream = await built.services.upstreams.add({ name: 'runs', url: RUN_FIXTURE_URL, headers: [] });
   upstreamId = upstream.id;
+  graphId = (await built.services.graphs.add({ name: 'live', upstreams: ['runs'] })).id;
+  built.gateways.start();
+  await built.gateways.whenIdle();
 });
 afterAll(async () => {
   await streams.closeAll();
@@ -202,6 +206,57 @@ describe('subscriptions through the proxy', () => {
     expect(streams.openCount()).toBe(0);
     expect(await readEvents(response)).toEqual([]);
     await runs.allClosed();
+  });
+});
+
+describe('subscriptions through a graph', () => {
+  it("streams every event through the graph's gateway, then completes", async () => {
+    const response = await post({ query: RUN_EVENTS, variables: { runId: 'g1' } }, undefined, undefined, 'live');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toMatch(/^text\/event-stream/);
+    const events = await readEvents(response);
+    expect(events.map((one) => one.event)).toEqual(['next', 'next', 'next', 'complete']);
+    expect(JSON.parse(events[0]?.data ?? '')).toEqual({ data: { runEvents: { seq: 1, text: 'g1 step 1' } } });
+    await runs.allClosed();
+  });
+
+  it("refuses a document the graph's schema rejects, before any stream opens", async () => {
+    const response = await post(
+      { query: 'subscription { runEvents(runId: "g2") { nope } }' },
+      undefined,
+      undefined,
+      graphId,
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).errors[0].message).toMatch(/nope/);
+    expect(runs.openStreams()).toBe(0);
+  });
+
+  it('says to stream a graph subscription sent as JSON', async () => {
+    const response = await post(
+      { query: RUN_EVENTS, variables: { runId: 'g3' } },
+      'application/json',
+      undefined,
+      graphId,
+    );
+    expect((await response.json()).errors[0].message).toMatch(/text\/event-stream/);
+    expect(runs.openStreams()).toBe(0);
+  });
+
+  it('closes the upstream stream when the browser leaves', async () => {
+    const leaving = new AbortController();
+    const response = await post(
+      { query: RUN_EVENTS, variables: { runId: 'g4', isRunning: true } },
+      undefined,
+      leaving.signal,
+      graphId,
+    );
+    const events = await readEvents(response, (read) => read.length === 3);
+    expect(events.map((one) => one.event)).toEqual(['next', 'next', 'next']);
+    expect(runs.openStreams()).toBe(1);
+    leaving.abort();
+    await runs.allClosed();
+    await vi.waitFor(() => expect(streams.openCount()).toBe(0));
   });
 });
 
