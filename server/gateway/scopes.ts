@@ -1,6 +1,14 @@
 // What each API is composed from: a graph from its upstreams, and the unified API from the graphs and the upstreams
 // in none of them. A graph is described as a built-in upstream, whose schema is the one it serves.
-import type { CachedSchema, Graph, GraphScope, GraphService, Upstream, UpstreamService } from '../core/services.ts';
+import {
+  type CachedSchema,
+  type Graph,
+  type GraphScope,
+  type GraphService,
+  type Upstream,
+  UpstreamKind,
+  type UpstreamService,
+} from '../core/services.ts';
 import { graphEndpoint } from './unified-names.ts';
 
 /** What the scopes are read from. */
@@ -40,7 +48,9 @@ export function createScopes(deps: ScopesDeps): Scopes {
   const graphUpstream = (graph: Graph): Upstream => ({
     id: graph.id,
     name: graph.name,
+    kind: UpstreamKind.GraphQL,
     url: graphEndpoint(graph.name),
+    specUrl: null,
     headers: [],
     schema: deps.servedSchema(graph.id),
     builtIn: true,

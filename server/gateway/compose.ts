@@ -169,7 +169,11 @@ async function loadSchema(source: Source, context: LoadContext): Promise<GraphQL
     case 'graphql':
       return buildSchema(source.sdl);
     case 'openapi':
-      return loadOpenAPISubgraph(source.name, { source: source.specUrl, endpoint: source.endpoint })(context).schema$;
+      return loadOpenAPISubgraph(source.name, {
+        source: source.specUrl,
+        endpoint: source.endpoint,
+        ...(source.headers ? { schemaHeaders: { ...source.headers } } : {}),
+      })(context).schema$;
     case 'schema':
       return withInProcessTransport(source.name, source.schema);
     case 'graph':

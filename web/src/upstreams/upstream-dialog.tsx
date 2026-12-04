@@ -1,5 +1,7 @@
+import { useStore } from '@tanstack/react-form';
 import { useState } from 'react';
-import { InputField, useAppForm } from '@/components/app-form';
+import type { UpstreamKind } from '@/__generated__/graphql';
+import { InputField, SelectField, useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
 import { FieldRow } from '@/components/field-row';
 import { Alert } from '@/components/ui/alert';
@@ -22,6 +24,19 @@ const WEB_PROTOCOLS = ['http:', 'https:'];
 const ENV_REFERENCE_EXAMPLE = '${env:SYMPHONY_SHOP_TOKEN}';
 /** The longest upstream name the server takes. */
 const MAX_NAME_CHARS = 60;
+/** The kind an upstream is unless it says otherwise. */
+const GRAPHQL_KIND: UpstreamKind = 'GRAPHQL';
+/** The kind of a REST API described by an OpenAPI document. */
+const OPENAPI_KIND: UpstreamKind = 'OPENAPI';
+
+/** How the form describes each kind, and its URL. */
+const KIND_TEXT: Readonly<Record<UpstreamKind, { label: string; url: string; example: string }>> = {
+  GRAPHQL: { label: 'GraphQL API', url: 'GraphQL endpoint', example: 'https://api.example.com/graphql' },
+  OPENAPI: { label: 'REST API with an OpenAPI document', url: 'Base URL', example: 'https://api.example.com' },
+};
+
+/** The kinds, as the select lists them. */
+const KIND_OPTIONS = [GRAPHQL_KIND, OPENAPI_KIND].map((kind) => ({ value: kind, label: KIND_TEXT[kind].label }));
 
 interface UpstreamDialogProps {
   open: boolean;
@@ -41,7 +56,10 @@ interface HeaderDraft {
 /** What the form holds. */
 interface UpstreamDraft {
   name: string;
+  kind: UpstreamKind;
   url: string;
+  /** Where an OpenAPI upstream's document is served; ignored for a GraphQL one. */
+  specUrl: string;
   headers: HeaderDraft[];
 }
 
@@ -49,15 +67,16 @@ interface UpstreamDraft {
  * Checks an upstream's URL.
  *
  * @param value - What was typed.
+ * @param example - A full address of the kind wanted, for the message.
  * @returns Why it is refused, or undefined when it is an http(s) URL.
  */
-function checkUrl(value: string): string | undefined {
+function checkUrl(value: string, example: string): string | undefined {
   try {
     const url = new URL(value.trim());
     const isWeb = WEB_PROTOCOLS.includes(url.protocol);
     return isWeb ? undefined : 'Use an http:// or https:// address.';
   } catch {
-    return 'Type the GraphQL endpoint’s full address, such as https://api.example.com/graphql.';
+    return `Type the full address, such as ${example}.`;
   }
 }
 
@@ -112,13 +131,17 @@ function draftOf(upstream: Upstream | undefined, discovered: DiscoveredUpstream 
   if (discovered) {
     return {
       name: suggestedName(discovered),
+      kind: GRAPHQL_KIND,
       url: discovered.url,
+      specUrl: '',
       headers: discovered.requiredHeaders.map((name) => ({ name, value: '' })),
     };
   }
   return {
     name: upstream?.name ?? '',
+    kind: upstream?.kind ?? GRAPHQL_KIND,
     url: upstream?.url ?? '',
+    specUrl: upstream?.specUrl ?? '',
     headers: upstream?.headers.map(({ name, value }) => ({ name, value })) ?? [],
   };
 }
@@ -145,7 +168,8 @@ function headingOf(
   }
   return {
     title: 'Add upstream',
-    description: 'A GraphQL API for modules to read. Symphony introspects it as soon as it is added.',
+    description:
+      'An API for modules to read: GraphQL, which Symphony introspects, or REST, which it serves as GraphQL from its OpenAPI document.',
   };
 }
 
@@ -164,7 +188,14 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
     defaultValues,
     onSubmit: async ({ value }) => {
       setServerError(undefined);
-      const fields = { name: value.name.trim(), url: value.url.trim(), headers: cleanHeaders(value.headers) };
+      const isOpenAPI = value.kind === OPENAPI_KIND;
+      const fields = {
+        name: value.name.trim(),
+        kind: value.kind,
+        url: value.url.trim(),
+        specUrl: isOpenAPI ? value.specUrl.trim() : null,
+        headers: cleanHeaders(value.headers),
+      };
       const headerProblem = isDiscovered ? checkRequiredHeaders(fields.headers, discovered.requiredHeaders) : undefined;
       if (headerProblem !== undefined) {
         setServerError(headerProblem);
@@ -184,6 +215,9 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
       }
     },
   });
+
+  const kind = useStore(form.store, (state) => state.values.kind);
+  const kindText = KIND_TEXT[kind];
 
   return (
     <DialogLayout
@@ -211,19 +245,39 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
             placeholder="Shop"
             validators={{ onChange: ({ value }) => (value.trim() === '' ? 'Give the upstream a name.' : undefined) }}
           />
+          <SelectField form={form} name="kind" label="Kind" required disabled={isDiscovered} options={KIND_OPTIONS} />
           <InputField
             form={form}
             name="url"
-            label="GraphQL endpoint"
+            label={kindText.url}
             required
             disabled={isDiscovered}
             description={isDiscovered ? 'The address this API advertises.' : undefined}
             type="url"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="https://api.example.com/graphql"
-            validators={{ onChange: ({ value }) => checkUrl(value) }}
+            placeholder={kindText.example}
+            validators={{ onChange: ({ value }) => checkUrl(value, kindText.example) }}
           />
+          {kind === OPENAPI_KIND ? (
+            <InputField
+              form={form}
+              name="specUrl"
+              label="OpenAPI document"
+              required
+              description="Where the API serves its OpenAPI 3 document. Its headers below are sent when fetching it too."
+              type="url"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="https://api.example.com/openapi.json"
+              validators={{
+                onChange: ({ value, fieldApi }) =>
+                  fieldApi.form.getFieldValue('kind') === OPENAPI_KIND
+                    ? checkUrl(value, 'https://api.example.com/openapi.json')
+                    : undefined,
+              }}
+            />
+          ) : null}
           <form.Field name="headers" mode="array">
             {(headersField) => (
               <fieldset className="grid gap-3">

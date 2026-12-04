@@ -2,7 +2,7 @@
 // It is served in-process at any URL; `retitleMemo` can be dropped from its schema to show a saved concept breaking.
 import { buildSchema, type GraphQLSchema } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
-import type { Upstream } from '../../server/core/services.ts';
+import { type Upstream, UpstreamKind } from '../../server/core/services.ts';
 
 /** The memo upstream's SDL. */
 /** The fixture's one memo: a UUID, as a concept entity's id must be. */
@@ -143,7 +143,9 @@ export function cachedUpstream(name: string, sdl: string, headers: Upstream['hea
   return {
     id: `id-${name}`,
     name,
+    kind: UpstreamKind.GraphQL,
     url: MEMO_URL,
+    specUrl: null,
     headers,
     schema: { schema, sdl, hash: name, typeCount: 1, fetchedAt: new Date() },
   };

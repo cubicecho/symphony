@@ -4,6 +4,7 @@ One UI for the cubicecho apps: it talks to each headless server over GraphQL, an
 It builds runtime web UIs over GraphQL APIs that have none of their own.
 
 - **Upstreams.** Register a GraphQL API: its URL, plus headers kept on the server. Symphony introspects it and caches the schema.
+- **REST upstreams.** A REST API with an OpenAPI 3 document is an upstream too (kind `OPENAPI`): give its base URL and its document's URL. Symphony generates a GraphQL schema from the document (one root field per `operationId`), and runs each query on a gateway of its own that makes the REST calls, with the upstream's headers. It can join a graph like any other upstream. It has no subscriptions.
 - **Modules.** A module is one React (TSX) file over one or more upstreams, listed in order. Plain `gql` documents go to the first (the default), and `gql.from('<name>')` documents to another. Agents write them over MCP, and people write them in the web editor.
 - **Checks.** Symphony checks every module (allowed imports, a default export, and GraphQL documents each validated against its own upstream's cached schema), then compiles it with esbuild. Errors come back with line and column, so an agent can fix them and submit again.
 - **Graphs.** A graph groups upstreams that share concepts, and composes them with its own concepts into one API at `/unified/<name>/graphql`. It is also a built-in upstream by its name, so a module, or an agent writing one, can work against just that graph. One upstream may be in several graphs, and two graphs may each have a concept of the same name.
@@ -115,7 +116,7 @@ docker compose up -d
 
 ```
 server/   Express + graphql-yoga + drizzle on Postgres 18 (DATABASE_URL). PGlite is for tests only
-  upstreams/  introspection, schema cache, proxy, header secrets
+  upstreams/  introspection, OpenAPI upstreams, schema cache, proxy, header secrets
   modules/    compile pipeline (babel parse → import allowlist → gql validation → esbuild) and storage
   pages/      pages and placed items
   concepts/   concepts as data: validation, the generated concept subgraph and its engine

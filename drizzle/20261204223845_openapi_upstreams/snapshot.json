@@ -1,0 +1,140 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "8aac97e6-849e-45af-ad4a-5f83ee26bbdc",
+  "prevIds": [
+    "7c9f658e-5a58-4bba-b618-b3d971737a3a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "upstreams",
+        "kind"
+      ],
+      "writes": [
+        "s|col|public.upstreams.kind",
+        "n|col|public.upstreams.kind",
+        "e|col|public.upstreams.kind"
+      ],
+      "reads": [
+        "n|tbl|public.upstreams",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "upstreams",
+        "spec_url"
+      ],
+      "writes": [
+        "s|col|public.upstreams.spec_url",
+        "n|col|public.upstreams.spec_url",
+        "e|col|public.upstreams.spec_url"
+      ],
+      "reads": [
+        "n|tbl|public.upstreams",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "upstreams"
+      ],
+      "writes": [
+        "s|ck|public.upstreams.ck_upstreams_kind",
+        "n|ck|public.upstreams.ck_upstreams_kind",
+        "e|ck|public.upstreams.ck_upstreams_kind",
+        "n|con|public.upstreams.ck_upstreams_kind"
+      ],
+      "reads": [
+        "n|tbl|public.upstreams",
+        "n|sch|public",
+        "n|col|public.upstreams.kind"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "upstreams"
+      ],
+      "writes": [
+        "s|ck|public.upstreams.ck_upstreams_spec_url",
+        "n|ck|public.upstreams.ck_upstreams_spec_url",
+        "e|ck|public.upstreams.ck_upstreams_spec_url",
+        "n|con|public.upstreams.ck_upstreams_spec_url"
+      ],
+      "reads": [
+        "n|tbl|public.upstreams",
+        "n|sch|public",
+        "n|col|public.upstreams.kind",
+        "n|col|public.upstreams.spec_url"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "upstreams",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'graphql'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "upstreams",
+        "name": "spec_url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "upstreams",
+        "name": "ck_upstreams_kind",
+        "value": "\"kind\" in ('graphql', 'openapi')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "upstreams",
+        "name": "ck_upstreams_spec_url",
+        "value": "(\"kind\" = 'openapi') = (\"spec_url\" is not null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

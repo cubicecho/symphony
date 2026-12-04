@@ -4,13 +4,14 @@
 import { badInput, conflict, errorMessage } from '@cubicecho/server-kit/graphql';
 import { GraphQLError } from 'graphql';
 import { ErrorCode } from '../core/errors.ts';
-import type {
-  Graph,
-  GraphQLResponseBody,
-  GraphService,
-  Upstream,
-  UpstreamInput,
-  UpstreamService,
+import {
+  type Graph,
+  type GraphQLResponseBody,
+  type GraphService,
+  type Upstream,
+  type UpstreamInput,
+  UpstreamKind,
+  type UpstreamService,
 } from '../core/services.ts';
 import { errorBody, isSubscriptionRequest, ProxyTransport, refusalOf } from '../upstreams/upstream-service.ts';
 import type { GraphGateways } from './graph-gateways.ts';
@@ -75,7 +76,9 @@ export function withGraphUpstreams(deps: GraphUpstreamsDeps): UpstreamService {
   const unified = (): Upstream => ({
     id: UNIFIED_UPSTREAM_ID,
     name: UNIFIED_UPSTREAM_NAME,
+    kind: UpstreamKind.GraphQL,
     url: UNIFIED_ENDPOINT,
+    specUrl: null,
     headers: [],
     schema: gateways.unified.servedSchema(),
     builtIn: true,

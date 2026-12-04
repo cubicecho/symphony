@@ -13,6 +13,7 @@ import {
   type UnifiedProblem,
   UnifiedProblemKind,
   type Upstream,
+  UpstreamKind,
   type UpstreamService,
   type WiringService,
 } from '../core/services.ts';
@@ -172,6 +173,18 @@ function upstreamSource(
 ): Source {
   const secrets = createSecretResolver(deps.env ?? process.env, UPSTREAM_DEFAULTS.secretEnvPrefix);
   const headers = Object.fromEntries(upstream.headers.map((header) => [header.name, secrets.resolve(header.value)]));
+  // An OpenAPI upstream is loaded from its document again: the cached schema has lost the directives that say which
+  // REST call each field makes.
+  if (upstream.kind === UpstreamKind.OpenAPI) {
+    return {
+      kind: 'openapi',
+      name: upstream.name,
+      endpoint: upstream.url,
+      specUrl: upstream.specUrl ?? '',
+      headers,
+      ...wiringFields(wiring),
+    };
+  }
   return {
     kind: 'graphql',
     name: upstream.name,
