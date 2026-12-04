@@ -1,44 +1,18 @@
-// What Symphony advertises: a Server Card for /mcp, listed in the AI Catalog that discoveryMiddleware serves.
+// What Symphony announces on the LAN: /mcp as `_mcp._tcp`. A client that finds it asks the door what it is with
+// `server/discover`, which answers without a key; there is no card or catalog to serve.
 import { hostname } from 'node:os';
-import {
-  type AdvertisedEndpoint,
-  airIdentifier,
-  createServerCard,
-  hostSlug,
-  type KeyValueInput,
-  TRANSPORT_STREAMABLE_HTTP,
-} from '@cubicecho/mcp-discovery';
+import { type AdvertiseOptions, fitInstanceName } from '@cubicecho/mcp-discovery/mdns';
 import { MCP_ENDPOINT } from '../mcp/endpoint.ts';
 
-/** The reverse-DNS namespace every card's name starts with; the host's slug is appended to it. */
-const CARD_NAMESPACE = 'io.github.cubicecho.symphony';
+/** The header a call to /mcp needs; only its name is announced, never the key. `x-api-key` works too. */
+const AUTH_HEADER = 'Authorization';
 
-/** What follows the host's slug in the catalog entry's `urn:air` publisher. */
-const AIR_PUBLISHER = 'symphony';
-
-/** The endpoint's stable name under the host, the last part of its card name and `urn:air` id. */
-const ENDPOINT_NAME = 'symphony';
-
-/** The project's source, shown on the card. */
-const REPOSITORY = { url: 'https://github.com/cubicecho/symphony', source: 'github' } as const;
-
-/** The card's description; a Server Card allows 100 characters. */
-const DESCRIPTION = 'Runtime web UIs over GraphQL APIs: write React modules against cached upstream schemas.';
-
-/** The header a client must send, since /mcp always asks for the key; its value is never in the card. */
-const AUTH_HEADER: KeyValueInput = {
-  name: 'Authorization',
-  description: 'Bearer <SYMPHONY_MCP_KEY>; the same key in x-api-key works too',
-  isRequired: true,
-  isSecret: true,
-};
-
-/** What the endpoints are built from. */
-export interface DiscoveryEndpointOptions {
-  /** Symphony's version, shown on the card. */
-  version: string;
+/** Where the announcement is made from. */
+export interface McpAnnouncementOptions {
+  /** The port Symphony listens on. */
+  port: number;
   /**
-   * The machine's hostname, which keeps card names apart when two servers share a network.
+   * The machine's hostname, which keeps two servers on one network apart.
    *
    * @defaultValue `os.hostname()`
    */
@@ -46,27 +20,17 @@ export interface DiscoveryEndpointOptions {
 }
 
 /**
- * Lists the MCP endpoints Symphony makes discoverable: `/mcp`, the only one.
+ * Says how /mcp is announced over mDNS.
  *
- * @param options - The version, and optionally the hostname.
- * @returns The endpoint, with a card builder that names the URL the request came in on.
+ * @param options - The port, and optionally the hostname.
+ * @returns The announcement: one DNS label as the name, the path, and the header a call needs.
  */
-export function discoveryEndpoints(options: DiscoveryEndpointOptions): AdvertisedEndpoint[] {
-  const { version, host = hostname() } = options;
-  const slug = hostSlug(host);
-  return [
-    {
-      path: MCP_ENDPOINT,
-      identifier: airIdentifier(`${slug}.${AIR_PUBLISHER}`, ENDPOINT_NAME),
-      card: ({ endpointUrl }) =>
-        createServerCard({
-          name: `${CARD_NAMESPACE}.${slug}/${ENDPOINT_NAME}`,
-          version,
-          title: `Symphony on ${host}`,
-          description: DESCRIPTION,
-          repository: REPOSITORY,
-          remotes: [{ type: TRANSPORT_STREAMABLE_HTTP, url: endpointUrl, headers: [AUTH_HEADER] }],
-        }),
-    },
-  ];
+export function mcpAnnouncement(options: McpAnnouncementOptions): AdvertiseOptions {
+  const { port, host = hostname() } = options;
+  return {
+    name: fitInstanceName(`Symphony on ${host}`),
+    port,
+    path: MCP_ENDPOINT,
+    requiredHeaders: [AUTH_HEADER],
+  };
 }

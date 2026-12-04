@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { discoveryMiddleware } from '@cubicecho/mcp-discovery';
 import { errorMessage, graphqlLogger, REQUEST_ID, useOperationLimits } from '@cubicecho/server-kit/graphql';
 import { checkHealth, createStaticHandler, HTTP_DEFAULTS } from '@cubicecho/server-kit/http';
 import express, { type Express } from 'express';
@@ -19,7 +18,6 @@ import {
 } from '../core/services.ts';
 import { HttpStatus } from '../core/wire.ts';
 import type { Database } from '../db/client.ts';
-import { discoveryEndpoints } from '../discovery/endpoints.ts';
 import { createLanUpstreamService, type LanUpstreams } from '../discovery/lan-upstreams.ts';
 import { createConceptService } from '../gateway/concept-service.ts';
 import { createGraphGateways, type GraphGateways, type ServedSchemaChange } from '../gateway/graph-gateways.ts';
@@ -95,7 +93,7 @@ function graphqlRequestOf(body: unknown): GraphQLRequest | null {
 /**
  * Builds the Express app: /graphql for the web app, /mcp for agents, /unified/graphql for the unified API and
  * /unified/<name>/graphql for the graphs, /proxy
- * to the upstreams (subscriptions streamed over SSE), the compiled module code, /healthz, the discovery documents, and
+ * to the upstreams (subscriptions streamed over SSE), the compiled module code, /healthz, and
  * the built web app when there is one. It does not listen.
  *
  * @param deps - The database, the MCP key, and any services a test replaces.
@@ -191,8 +189,6 @@ export function createApp({ db, mcpKey, dist, subscriptions, ...deps }: AppDeps)
     const health = await checkHealth(db, version());
     res.status(health.ok ? HttpStatus.Ok : HttpStatus.ServiceUnavailable).json(health);
   });
-  // Public by design, so ahead of every door that asks for a key: the AI Catalog and the Server Card of /mcp.
-  app.use(discoveryMiddleware(() => discoveryEndpoints({ version: version() })));
   app.use(GRAPHQL_ENDPOINT, json);
   app.all(GRAPHQL_ENDPOINT, (req, res) => yoga(req, res));
   // Open like /graphql: both are the operator's, on the network Symphony listens on.

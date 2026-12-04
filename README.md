@@ -56,20 +56,15 @@ with the returned id until it passes), and a person accepts or rejects it over t
 
 ## Network discovery
 
-Symphony describes its MCP endpoint so other tools, such as
-[mcp-router](https://github.com/cubicecho/mcp-router), can find it without being given the URL:
-
-- `GET /.well-known/ai-catalog.json` is an [AI Catalog](https://github.com/Agent-Card/ai-catalog) listing `/mcp`.
-- `GET /mcp/server-card` is its [MCP Server Card](https://modelcontextprotocol.io/seps/2127-mcp-server-cards):
-  `io.github.cubicecho.symphony.<host>/symphony`, with the URL the request came in on.
-
-Both are public, with no key needed. The card says `/mcp` needs an `Authorization` header (the key as a bearer
-token), but never carries the key. Both come from
-[`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
+Symphony's MCP endpoint answers `server/discover` (MCP 2026-07-28) without a key, so a tool such as
+[mcp-router](https://github.com/cubicecho/mcp-router) that is given or finds its URL can ask what it is: its name,
+version, protocol versions and instructions. Every other call still needs the key. There is no AI Catalog or Server
+Card any more.
 
 **Advertise on the local network** with `LAN_ADVERTISE=true` (off by default): Symphony then also announces itself
 over mDNS as an `_mcp._tcp` service once it is listening, so it can be found without knowing its address, and says
-goodbye on shutdown. mDNS needs multicast, which Docker's default bridge network drops: in a container, use
+goodbye on shutdown. The announcement names the `Authorization` header a call needs, never the key
+([`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery)). mDNS needs multicast, which Docker's default bridge network drops: in a container, use
 `network_mode: host` (commented in `docker-compose.yml`) for the announcement to reach the LAN.
 
 **Find GraphQL APIs on the local network** with `LAN_DISCOVER=true` (off by default). Symphony then watches for
@@ -123,8 +118,8 @@ server/   Express + graphql-yoga + drizzle on Postgres 18 (DATABASE_URL). PGlite
   gateway/    the graphs and the unified API: graph, concept and wiring storage, field conflicts, name clashes,
               composition, and the hot-swapped gateways under /unified (docs/spike-gateway.md, "Graphs")
   mcp/        the agents' door (MCP SDK, stateless Streamable HTTP)
-  discovery/  the Server Card and AI Catalog entry for /mcp (@cubicecho/mcp-discovery), and GraphQL APIs found on the
-              LAN as upstreams (@cubicecho/graphql-mdns-discovery)
+  discovery/  the mDNS announcement of /mcp (@cubicecho/mcp-discovery), and GraphQL APIs found on the LAN as
+              upstreams (@cubicecho/graphql-mdns-discovery)
   catalog/    cubeui component catalogue and docs (synced by `npm run catalog:sync`)
 web/      Vite + React + TanStack Router/Query + cubeui; web/src/modules is the module runtime and loader
 docs/     module-contract.md
