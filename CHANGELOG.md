@@ -1,3 +1,9 @@
+# [3.5.0](https://github.com/cubicecho/symphony/compare/v3.4.0...v3.5.0) (2026-12-04)
+
+### Features
+
+* add REST APIs described by OpenAPI as upstreams ([1d2e925](https://github.com/cubicecho/symphony/commit/1d2e92500333ed9232e8f5a8e022c65856fafad5))
+
 # [3.4.0](https://github.com/cubicecho/symphony/compare/v3.3.0...v3.4.0) (2026-12-02)
 
 ### Features
