@@ -61,7 +61,7 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
     {
       title: 'List upstreams',
       description:
-        'Lists the GraphQL APIs (upstreams) Symphony wraps: name, url, whether its schema is cached, its type count and when it was fetched. Every module is written against one of them; start here. The built-in ones (builtIn: true) are composed: each graph (`list_graphs`) is a few upstreams that share concepts, and `unified` is everything. Prefer the smallest one that has what the module needs.',
+        'Lists the APIs (upstreams) Symphony wraps: name, kind (`graphql`, or `openapi` for a REST API Symphony serves as GraphQL from its OpenAPI document), url, whether its schema is cached, its type count and when it was fetched. Every module is written against one of them; start here. The built-in ones (builtIn: true) are composed: each graph (`list_graphs`) is a few upstreams that share concepts, and `unified` is everything. Prefer the smallest one that has what the module needs.',
       annotations: { readOnlyHint: true },
     },
     guard('list_upstreams', async () => {
@@ -69,7 +69,9 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
       const rows = upstreams.map((upstream) => ({
         name: upstream.name,
         id: upstream.id,
+        kind: upstream.kind,
         url: upstream.url,
+        ...(upstream.specUrl === null ? {} : { specUrl: upstream.specUrl }),
         schemaCached: upstream.schema !== null,
         typeCount: upstream.schema?.typeCount ?? 0,
         fetchedAt: upstream.schema?.fetchedAt.toISOString() ?? null,

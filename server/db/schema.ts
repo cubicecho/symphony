@@ -5,6 +5,7 @@ import { id, moment, timestamps } from '@cubicecho/server-kit/columns';
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, unique, uuid } from 'drizzle-orm/pg-core';
 import type { ConceptProblem } from '../concepts/validate.ts';
+import type { UpstreamKind } from '../core/services.ts';
 import type { WiringOverride } from '../gateway/wiring.ts';
 
 /** One header sent with every request to an upstream. The value may hold `${env:NAME}` references. */
@@ -21,16 +22,27 @@ export interface StoredCompileError {
   column: number | null;
 }
 
-/** A GraphQL API Symphony wraps. */
-export const upstreams = pgTable('upstreams', {
-  id: id(),
-  name: text('name').notNull().unique(),
-  url: text('url').notNull(),
-  headers: jsonb('headers').$type<StoredHeader[]>().notNull().default(sql`'[]'::jsonb`),
-  /** The LAN discovery key (`<mDNS instance>/<service name>`) it was added from, so a moved API's URL can follow it. */
-  discoveredKey: text('discovered_key').unique(),
-  createdAt: moment('created_at').notNull().defaultNow(),
-});
+/** An API Symphony wraps: GraphQL, or REST described by an OpenAPI document. */
+export const upstreams = pgTable(
+  'upstreams',
+  {
+    id: id(),
+    name: text('name').notNull().unique(),
+    kind: text('kind').$type<UpstreamKind>().notNull().default('graphql'),
+    /** A GraphQL endpoint, or a REST API's base URL. */
+    url: text('url').notNull(),
+    /** Where an OpenAPI upstream's document is fetched from. */
+    specUrl: text('spec_url'),
+    headers: jsonb('headers').$type<StoredHeader[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The LAN discovery key (`<mDNS instance>/<service name>`) it was added from, so a moved API's URL can follow it. */
+    discoveredKey: text('discovered_key').unique(),
+    createdAt: moment('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    check('ck_upstreams_kind', sql`${table.kind} in ('graphql', 'openapi')`),
+    check('ck_upstreams_spec_url', sql`(${table.kind} = 'openapi') = (${table.specUrl} is not null)`),
+  ],
+);
 
 /** The last introspection of an upstream. One row per upstream, replaced on refresh. */
 export const upstreamSchemas = pgTable('upstream_schemas', {

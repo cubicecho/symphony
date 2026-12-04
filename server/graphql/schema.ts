@@ -18,6 +18,7 @@ import {
   UnifiedState,
   type UnifiedStatus,
   type Upstream,
+  UpstreamKind,
 } from '../core/services.ts';
 import { conceptWarnings } from '../gateway/field-conflicts.ts';
 import { graphEndpoint, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';
@@ -260,6 +261,7 @@ export function buildSchema(): GraphQLSchema {
           Object.entries(wiring.origins).map(([entry, origin]) => ({ entry, origin })),
       },
       WiringOrigin: { GENERATED: 'generated', OVERRIDE: 'override' },
+      UpstreamKind: { GRAPHQL: UpstreamKind.GraphQL, OPENAPI: UpstreamKind.OpenAPI },
       UnifiedState: { STARTING: UnifiedState.Starting, READY: UnifiedState.Ready, FAILED: UnifiedState.Failed },
       UnifiedProblemKind: {
         CONCEPT: UnifiedProblemKind.Concept,

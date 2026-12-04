@@ -21,11 +21,24 @@ export interface CachedSchema {
   fetchedAt: Date;
 }
 
-/** A GraphQL API Symphony wraps. */
+/** What an upstream's API speaks, and so how its schema is fetched and its requests are sent. */
+export const UpstreamKind = {
+  /** A GraphQL API: introspected, and sent each request as it is. */
+  GraphQL: 'graphql',
+  /** A REST API described by an OpenAPI 3 document: its schema is generated from the document, and its requests run on a gateway that calls the REST endpoints. */
+  OpenAPI: 'openapi',
+} as const;
+export type UpstreamKind = (typeof UpstreamKind)[keyof typeof UpstreamKind];
+
+/** An API Symphony wraps: a GraphQL one, or a REST one described by OpenAPI. */
 export interface Upstream {
   id: string;
   name: string;
+  kind: UpstreamKind;
+  /** A GraphQL API's endpoint, or a REST API's base URL. */
   url: string;
+  /** Where an OpenAPI upstream's document is fetched from; null for a GraphQL one. */
+  specUrl: string | null;
   /** As stored: `${env:…}` references unresolved. */
   headers: StoredHeader[];
   /** Null until an introspection succeeds. */
@@ -41,7 +54,11 @@ export interface Upstream {
 /** What adding or changing an upstream takes. */
 export interface UpstreamInput {
   name: string;
+  /** Left out: GraphQL when adding, the stored kind when updating. */
+  kind?: UpstreamKind;
   url: string;
+  /** Required for an OpenAPI upstream; must be left out or null for a GraphQL one. */
+  specUrl?: string | null;
   headers: StoredHeader[];
   /** The LAN discovery key it comes from. Left out, an update keeps the stored one, unless it changes the URL. */
   discoveredKey?: string | null;

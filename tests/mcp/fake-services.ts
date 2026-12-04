@@ -18,6 +18,7 @@ import {
   type Services,
   UnifiedState,
   type Upstream,
+  UpstreamKind,
 } from '../../server/core/services.ts';
 import { nameOf, readDefinition, schemasByName } from '../../server/gateway/concept-service.ts';
 import { type CompileResult, CompileStage } from '../../server/modules/compile-result.ts';
@@ -80,7 +81,9 @@ export function createFakeServices(
     {
       id: 'u1',
       name: FAKE_UPSTREAM,
+      kind: UpstreamKind.GraphQL,
       url: FIXTURE_URL,
+      specUrl: null,
       headers: [{ name: 'authorization', value: '${env:SYMPHONY_SECRET}' }],
       schema: {
         schema,
@@ -90,7 +93,15 @@ export function createFakeServices(
         fetchedAt: new Date('2026-11-20T00:00:00Z'),
       },
     },
-    { id: 'u2', name: 'empty', url: 'http://empty.test/graphql', headers: [], schema: null },
+    {
+      id: 'u2',
+      name: 'empty',
+      kind: UpstreamKind.GraphQL,
+      url: 'http://empty.test/graphql',
+      specUrl: null,
+      headers: [],
+      schema: null,
+    },
     ...extraUpstreams,
   ];
   const find = async (idOrName: string) =>

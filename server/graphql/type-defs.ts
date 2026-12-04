@@ -26,11 +26,23 @@ export const TYPE_DEFS = /* GraphQL */ `
     fetchedAt: String!
   }
 
-  "A GraphQL API Symphony wraps."
+  "What an upstream's API speaks."
+  enum UpstreamKind {
+    "A GraphQL API, introspected at its URL."
+    GRAPHQL
+    "A REST API described by an OpenAPI 3 document at its spec URL; its URL is the base its calls go to."
+    OPENAPI
+  }
+
+  "An API Symphony wraps: GraphQL, or REST described by OpenAPI."
   type Upstream {
     id: ID!
     name: String!
+    kind: UpstreamKind!
+    "A GraphQL endpoint, or a REST API's base URL."
     url: String!
+    "Where an OpenAPI upstream's document is fetched from. Null for a GraphQL upstream."
+    specUrl: String
     headers: [Header!]!
     "Null until the first refresh succeeds."
     schema: UpstreamSchema
@@ -89,14 +101,22 @@ export const TYPE_DEFS = /* GraphQL */ `
 
   input AddUpstreamInput {
     name: String!
+    "Defaults to GRAPHQL."
+    kind: UpstreamKind
     url: String!
+    "Required for an OPENAPI upstream; left out for a GRAPHQL one."
+    specUrl: String
     headers: [HeaderInput!]!
   }
 
   input UpdateUpstreamInput {
     id: ID!
     name: String!
+    "Left out, the upstream keeps its kind."
+    kind: UpstreamKind
     url: String!
+    "Required for an OPENAPI upstream; left out for a GRAPHQL one."
+    specUrl: String
     headers: [HeaderInput!]!
   }
 

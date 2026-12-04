@@ -29,13 +29,16 @@ import {
   UpstreamChange,
   type UpstreamEvent,
   type UpstreamInput,
+  UpstreamKind,
   type UpstreamService,
   type UpstreamStream,
 } from '../core/services.ts';
 import { MS_PER_SECOND } from '../core/wire.ts';
 import type { Database } from '../db/client.ts';
 import { modules, moduleUpstreams, upstreamSchemas, upstreams } from '../db/schema.ts';
+import type { OpenAPISource } from '../gateway/sources.ts';
 import { CONCEPT_SOURCE_NAME } from '../gateway/wiring.ts';
+import { assertOpenAPIDocument, createOpenAPIExecutors, introspectOpenAPI } from './openapi.ts';
 import { createSecretResolver, type SecretResolver } from './secrets.ts';
 import { EVENT_STREAM, readServerSentEvents, SseEvent } from './sse.ts';
 
@@ -65,14 +68,67 @@ export interface UpstreamServiceDeps {
 type UpstreamRow = typeof upstreams.$inferSelect;
 type SchemaRow = typeof upstreamSchemas.$inferSelect;
 
+/** What each kind's URL is, for the messages. */
+const URL_MEANING: Readonly<Record<UpstreamKind, string>> = {
+  [UpstreamKind.GraphQL]: 'the GraphQL endpoint',
+  [UpstreamKind.OpenAPI]: "the REST API's base URL",
+};
+
+/**
+ * Reads a typed http(s) URL.
+ *
+ * @param typed - What was typed.
+ * @param meaning - What the URL is, for the message.
+ * @returns The URL, normalised.
+ * @throws BAD_USER_INPUT when it is not an http(s) URL.
+ */
+function cleanUrl(typed: string, meaning: string): string {
+  let url: URL;
+  try {
+    url = new URL(typed.trim());
+  } catch {
+    throw badInput(`"${typed}" is not a URL. Give the full address of ${meaning}, with http:// or https://.`);
+  }
+  if (ALLOWED_PROTOCOLS.includes(url.protocol) === false) {
+    throw badInput('An upstream URL must start with http:// or https://.');
+  }
+  return url.toString();
+}
+
+/**
+ * Checks an upstream's kind against its spec URL: an OpenAPI upstream needs one, a GraphQL one has none.
+ *
+ * @param kind - The kind.
+ * @param specUrl - The spec URL as typed, or null.
+ * @returns The spec URL, normalised, or null.
+ * @throws BAD_USER_INPUT naming the problem.
+ */
+function cleanSpecUrl(kind: UpstreamKind, specUrl: string | null): string | null {
+  const isOpenAPI = kind === UpstreamKind.OpenAPI;
+  const hasSpecUrl = specUrl !== null && specUrl.trim() !== '';
+  if (isOpenAPI && hasSpecUrl === false) {
+    throw badInput(
+      'An OpenAPI upstream needs a spec URL: where its OpenAPI document is served, such as /openapi.json.',
+    );
+  }
+  if (isOpenAPI === false && hasSpecUrl) {
+    throw badInput('Only an OpenAPI upstream has a spec URL; a GraphQL upstream is introspected at its URL.');
+  }
+  return hasSpecUrl ? cleanUrl(specUrl, 'the OpenAPI document') : null;
+}
+
 /**
  * Checks and tidies what a person or agent typed.
  *
- * @param input - Name, URL and headers.
- * @returns The same, trimmed.
+ * @param input - Name, kind, URLs and headers.
+ * @param [storedKind] - The kind an update keeps when the input leaves it out.
+ * @returns The same, trimmed, with its kind and spec URL always set.
  * @throws BAD_USER_INPUT naming the first problem.
  */
-function cleanInput(input: UpstreamInput): UpstreamInput {
+function cleanInput(
+  input: UpstreamInput,
+  storedKind: UpstreamKind = UpstreamKind.GraphQL,
+): UpstreamInput & { kind: UpstreamKind; specUrl: string | null } {
   const name = input.name.trim();
   const isNameValid = NAME_PATTERN.test(name) && name.length <= MAX_NAME_CHARS;
   if (isNameValid === false) {
@@ -85,23 +141,19 @@ function cleanInput(input: UpstreamInput): UpstreamInput {
       `"${CONCEPT_SOURCE_NAME}" is the unified gateway's name for the concept subgraph; pick another name.`,
     );
   }
-  let url: URL;
-  try {
-    url = new URL(input.url.trim());
-  } catch {
-    throw badInput(
-      `"${input.url}" is not a URL. Give the full address of the GraphQL endpoint, with http:// or https://.`,
-    );
+  const kind = input.kind ?? storedKind;
+  const isKnownKind = Object.values(UpstreamKind).includes(kind);
+  if (isKnownKind === false) {
+    throw badInput(`"${kind}" is not an upstream kind: give one of ${Object.values(UpstreamKind).join(', ')}.`);
   }
-  if (ALLOWED_PROTOCOLS.includes(url.protocol) === false) {
-    throw badInput('An upstream URL must start with http:// or https://.');
-  }
+  const url = cleanUrl(input.url, URL_MEANING[kind]);
+  const specUrl = cleanSpecUrl(kind, input.specUrl ?? null);
   const headers = input.headers.map((header) => ({ name: header.name.trim(), value: header.value }));
   const badHeader = headers.find((header) => HEADER_NAME.test(header.name) === false);
   if (badHeader !== undefined) {
     throw badInput(`"${badHeader.name}" is not a valid header name.`);
   }
-  const clean: UpstreamInput = { name, url: url.toString(), headers };
+  const clean: UpstreamInput & { kind: UpstreamKind; specUrl: string | null } = { name, kind, url, specUrl, headers };
   // Left out, an update keeps the stored key; only a caller that names it changes it.
   if (input.discoveredKey !== undefined) {
     clean.discoveredKey = input.discoveredKey;
@@ -343,6 +395,7 @@ export function createUpstreamService(
   const { db } = deps;
   const send = deps.fetch ?? globalThis.fetch;
   const env = deps.env ?? process.env;
+  const openAPI = createOpenAPIExecutors(send);
   /**
    * Tells the listeners about a change to one upstream.
    *
@@ -391,7 +444,9 @@ export function createUpstreamService(
     return {
       id: row.id,
       name: row.name,
+      kind: row.kind,
       url: row.url,
+      specUrl: row.specUrl,
       headers: row.headers,
       discoveredKey: row.discoveredKey,
       createdAt: row.createdAt,
@@ -441,6 +496,78 @@ export function createUpstreamService(
       headers.set(header.name, secrets.resolve(header.value));
     }
     return headers;
+  };
+
+  /**
+   * Describes an OpenAPI upstream as a gateway source, with its secrets filled in.
+   *
+   * @param row - The upstream; its kind is OpenAPI.
+   * @param secrets - Fills in `${env:…}` references.
+   * @returns The source.
+   */
+  const openAPISourceOf = (row: UpstreamRow, secrets: SecretResolver): OpenAPISource => ({
+    kind: 'openapi',
+    name: row.name,
+    endpoint: row.url,
+    specUrl: row.specUrl ?? '',
+    headers: Object.fromEntries(row.headers.map((header) => [header.name, secrets.resolve(header.value)])),
+  });
+
+  /**
+   * Fetches an OpenAPI upstream's document with its headers.
+   *
+   * @param row - The upstream; its kind is OpenAPI.
+   * @param secrets - Fills in `${env:…}` references, and scrubs them from messages.
+   * @returns The document's text, checked to be an OpenAPI document.
+   * @throws UPSTREAM_FAILED for a network failure, a timeout, a non-2xx answer, or a body that is not a document.
+   */
+  const fetchDocument = async (row: UpstreamRow, secrets: SecretResolver): Promise<string> => {
+    const specUrl = row.specUrl ?? '';
+    let response: Response;
+    try {
+      response = await send(specUrl, {
+        headers: headersFor(row, secrets, 'application/json'),
+        signal: AbortSignal.timeout(settings.introspectionTimeoutMs),
+      });
+    } catch (error) {
+      throw upstreamFailed(secrets.redact(`Could not reach ${row.name}'s spec at ${specUrl}: ${errorMessage(error)}`));
+    }
+    const text = await readLimited(response, settings.maxResponseBytes);
+    if (response.ok === false) {
+      throw upstreamFailed(
+        secrets.redact(
+          `${row.name}'s spec URL answered HTTP ${response.status}: ${text.slice(0, NOT_JSON_PREVIEW_CHARS)}`,
+        ),
+      );
+    }
+    assertOpenAPIDocument(row.name, text);
+    return text;
+  };
+
+  /**
+   * Runs one validated request on an OpenAPI upstream's gateway.
+   *
+   * @param row - The upstream; its kind is OpenAPI.
+   * @param schemaHash - Its cached schema's hash.
+   * @param request - The request.
+   * @returns The response body.
+   * @throws UPSTREAM_FAILED when its gateway can't be built.
+   */
+  const executeOpenAPI = async (
+    row: UpstreamRow,
+    schemaHash: string,
+    request: GraphQLRequest,
+  ): Promise<GraphQLResponseBody> => {
+    const secrets = createSecretResolver(env, settings.secretEnvPrefix);
+    const source = openAPISourceOf(row, secrets);
+    try {
+      return await openAPI.execute(row.id, source, schemaHash, request, AbortSignal.timeout(settings.proxyTimeoutMs));
+    } catch (error) {
+      if (error instanceof GraphQLError) {
+        throw new GraphQLError(secrets.redact(error.message), { extensions: error.extensions });
+      }
+      throw upstreamFailed(secrets.redact(`${row.name} failed: ${errorMessage(error)}`));
+    }
   };
 
   /**
@@ -582,7 +709,7 @@ export function createUpstreamService(
 
     update: async (id, input) => {
       const existing = await requireRow(id);
-      const clean = cleanInput(input);
+      const clean = cleanInput(input, existing.kind);
       // A linked upstream follows its API around the network; a URL typed by hand ends that, or the next sighting
       // would put the old one back.
       const isMovedByHand = clean.discoveredKey === undefined && clean.url !== existing.url;
@@ -618,6 +745,7 @@ export function createUpstreamService(
         await tx.delete(upstreams).where(eq(upstreams.id, row.id));
       });
       built.delete(row.id);
+      await openAPI.forget(row.id);
       await deps.events?.emit({ change: UpstreamChange.Removed, id: row.id, name: row.name, previousName: row.name });
       return true;
     },
@@ -631,6 +759,10 @@ export function createUpstreamService(
       if (refusal !== null) {
         return { isOpen: false, body: refusal };
       }
+      if (row.kind === UpstreamKind.OpenAPI) {
+        const message = `${row.name} is a REST API described by OpenAPI, which has no subscriptions.`;
+        return { isOpen: false, body: errorBody(message, ErrorCode.BadUserInput) };
+      }
       try {
         return await openStream(row, request, options);
       } catch (error) {
@@ -643,10 +775,13 @@ export function createUpstreamService(
       const row = await requireRow(id);
       const upstream = await toUpstream(row);
       const refusal = refusalOf(row.name, upstream.schema, request);
-      if (refusal !== null) {
-        return refusal;
+      if (refusal !== null || upstream.schema === null) {
+        return refusal ?? errorBody(`${row.name}'s schema has not been fetched.`, ErrorCode.UpstreamFailed);
       }
       try {
+        if (row.kind === UpstreamKind.OpenAPI) {
+          return await executeOpenAPI(row, upstream.schema.hash, request);
+        }
         return await sendRequest(row, request, settings.proxyTimeoutMs);
       } catch (error) {
         const code = error instanceof GraphQLError ? String(error.extensions.code) : ErrorCode.UpstreamFailed;
@@ -656,13 +791,42 @@ export function createUpstreamService(
   };
 
   /**
-   * Introspects one upstream and stores what it answered.
+   * Fetches one upstream's schema and stores it.
    *
    * @param row - The upstream.
    * @returns The upstream with its new schema.
    * @throws UPSTREAM_FAILED when the upstream can't be reached or its answer is not a schema.
    */
   async function refreshRow(row: UpstreamRow): Promise<Upstream> {
+    const introspection = row.kind === UpstreamKind.OpenAPI ? await describeOpenAPI(row) : await introspect(row);
+    return storeSchema(row, introspection);
+  }
+
+  /**
+   * Generates an OpenAPI upstream's schema from its document.
+   *
+   * @param row - The upstream; its kind is OpenAPI.
+   * @returns The schema, as an introspection result.
+   * @throws UPSTREAM_FAILED when the document can't be fetched or turned into a schema.
+   */
+  async function describeOpenAPI(row: UpstreamRow): Promise<IntrospectionQuery> {
+    const secrets = createSecretResolver(env, settings.secretEnvPrefix);
+    const document = await fetchDocument(row, secrets);
+    try {
+      return await introspectOpenAPI(openAPISourceOf(row, secrets), document, send);
+    } catch (error) {
+      throw upstreamFailed(secrets.redact(errorMessage(error)));
+    }
+  }
+
+  /**
+   * Introspects a GraphQL upstream.
+   *
+   * @param row - The upstream; its kind is GraphQL.
+   * @returns What it answered.
+   * @throws UPSTREAM_FAILED when it can't be reached or refuses.
+   */
+  async function introspect(row: UpstreamRow): Promise<IntrospectionQuery> {
     const query = getIntrospectionQuery({ descriptions: true, inputValueDeprecation: true });
     const body = await sendRequest(row, { query }, settings.introspectionTimeoutMs);
     const hasErrors = (body.errors?.length ?? 0) > 0;
@@ -670,7 +834,18 @@ export function createUpstreamService(
       const messages = body.errors?.map((error) => error.message).join(' ') ?? 'no data';
       throw upstreamFailed(`${row.name} refused introspection: ${messages}`);
     }
-    const introspection = body.data as IntrospectionQuery;
+    return body.data as IntrospectionQuery;
+  }
+
+  /**
+   * Stores an upstream's schema, replacing the one before.
+   *
+   * @param row - The upstream.
+   * @param introspection - Its schema.
+   * @returns The upstream with its new schema.
+   * @throws UPSTREAM_FAILED when the introspection is not a usable schema.
+   */
+  async function storeSchema(row: UpstreamRow, introspection: IntrospectionQuery): Promise<Upstream> {
     let described: DescribedSchema;
     try {
       described = describeIntrospection(introspection);

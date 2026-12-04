@@ -1,7 +1,9 @@
 fragment UpstreamFields on Upstream {
   id
   name
+  kind
   url
+  specUrl
   proxyPath
   builtIn
   discoveredKey
