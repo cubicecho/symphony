@@ -28,7 +28,7 @@ import { createScopes } from '../gateway/scopes.ts';
 import { GRAPH_ENDPOINT_PATTERN, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';
 import { createWiringService } from '../gateway/wiring-service.ts';
 import { buildSchema, type Context } from '../graphql/schema.ts';
-import { createMcpHandler, MCP_ENDPOINT } from '../mcp/endpoint.ts';
+import { createMcpHandler, MCP_ENDPOINT, type McpDoor } from '../mcp/endpoint.ts';
 import { createModuleService } from '../modules/module-service.ts';
 import { createPageService } from '../pages/page-service.ts';
 import { createUpstreamService, isSubscriptionRequest } from '../upstreams/upstream-service.ts';
@@ -72,6 +72,8 @@ export interface BuiltApp {
   streams: StreamProxy;
   /** LAN discovery; boot starts it after listen and stops it on shutdown. */
   lanUpstreams: LanUpstreams;
+  /** The /mcp door; shutdown closes it before the gateways and the database. */
+  mcp: McpDoor;
 }
 
 /**
@@ -196,7 +198,8 @@ export function createApp({ db, mcpKey, dist, subscriptions, ...deps }: AppDeps)
   app.all(UNIFIED_ENDPOINT, gateways.unified.handler);
   app.use(GRAPH_ENDPOINT_PATTERN, json);
   app.all(GRAPH_ENDPOINT_PATTERN, gateways.handler);
-  app.all(MCP_ENDPOINT, json, createMcpHandler(services, { key: mcpKey, version: version() }));
+  const mcp = createMcpHandler(services, { key: mcpKey, version: version() });
+  app.all(MCP_ENDPOINT, json, mcp);
 
   // The browser's door to an upstream. Every document is checked against the cached schema first. A subscription
   // that asks for `text/event-stream` streams; a query or a mutation is answered once, as JSON, whatever it accepts.
@@ -234,5 +237,5 @@ export function createApp({ db, mcpKey, dist, subscriptions, ...deps }: AppDeps)
   if (hasWebBuild) {
     app.get(WEB_ROUTES, createStaticHandler(dist));
   }
-  return { app, services, gateways, streams, lanUpstreams };
+  return { app, services, gateways, streams, lanUpstreams, mcp };
 }

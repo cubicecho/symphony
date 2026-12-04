@@ -1,7 +1,7 @@
-// The upstream tools see the built-in `unified` upstream, driven through the whole app's /mcp with the SDK's client.
+// The upstream tools see the built-in `unified` upstream, driven through the whole app's /mcp with the SDK's client on
+// both eras.
 import type { AddressInfo } from 'node:net';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { BOTH_ERAS, type connectLatest } from '@cubicecho/mcp-host/testing';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
 import { UNIFIED_UPSTREAM_ID, UNIFIED_UPSTREAM_NAME } from '../../server/gateway/unified-names.ts';
@@ -11,19 +11,23 @@ import { createMemoUpstream, MEMO_ID, MEMO_UPSTREAM, MEMO_URL } from '../fixture
 
 const KEY = 'test-key';
 
+/** A connected test client. */
+type Client = Awaited<ReturnType<typeof connectLatest>>;
+
 let opened: OpenedDatabase;
 let gateways: GraphGateways;
-let client: Client;
+let url = '';
 let close: () => void = () => {};
 
 /**
  * Calls one tool and reads its text.
  *
+ * @param client - The connected client.
  * @param name - The tool.
  * @param args - Its arguments.
  * @returns The first content block's text.
  */
-async function call(name: string, args: Record<string, unknown> = {}): Promise<string> {
+async function callOn(client: Client, name: string, args: Record<string, unknown> = {}): Promise<string> {
   const result = await client.callTool({ name, arguments: args });
   const content = result.content as { type: string; text?: string }[];
   return content[0]?.text ?? '';
@@ -42,21 +46,24 @@ beforeAll(async () => {
   await gateways.whenIdle();
   const server = built.app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
-  client = new Client({ name: 'test', version: '1.0.0' });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { 'x-api-key': KEY } } }),
-  );
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
   close = () => server.close();
 });
 afterAll(async () => {
-  await client.close();
   await gateways.dispose();
   close();
   await opened.close();
 });
 
-describe('the upstream tools and the unified upstream', () => {
+describe.each(BOTH_ERAS)('the upstream tools and the unified upstream, %s era', (_era, connect) => {
+  let client: Client;
+  const call = (name: string, args: Record<string, unknown> = {}) => callOn(client, name, args);
+
+  beforeAll(async () => {
+    client = await connect({ fetch: (request) => fetch(request) }, { url, headers: { 'x-api-key': KEY } });
+  });
+  afterAll(() => client.close());
+
   it('list it as built in, beside the stored upstreams', async () => {
     const rows = JSON.parse(await call('list_upstreams'));
     expect(rows[0]).toMatchObject({

@@ -1,7 +1,7 @@
 // What every tool shares: the upstream lookup, and the wrapper that turns a throw into an error result.
 
+import type { CallToolResult } from '@cubicecho/mcp-host';
 import { errorMessage, notFound } from '@cubicecho/server-kit/graphql';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { CachedSchema, Services, Upstream } from '../core/services.ts';
 import { didYouMean, errorResult } from './answers.ts';
 

@@ -35,7 +35,7 @@ try {
 await opened.migrate();
 
 const key = mcpKey();
-const { app, gateways, streams, lanUpstreams } = createApp({
+const { app, gateways, streams, lanUpstreams, mcp } = createApp({
   db: opened.db,
   mcpKey: key,
   dist: WEB_DIST,
@@ -67,6 +67,7 @@ stopOnSignals(server, {
   },
   cutOff: () => streams.closeAll(),
   after: async () => {
+    await mcp.close();
     await gateways.dispose();
     await opened.close();
   },

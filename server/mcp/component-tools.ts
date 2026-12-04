@@ -1,7 +1,7 @@
 // The tools that say how to write a module: the components it may use, their docs, and the module contract.
 import { readFile } from 'node:fs/promises';
+import type { McpServer } from '@cubicecho/mcp-host';
 import { notFound } from '@cubicecho/server-kit/graphql';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Services } from '../core/services.ts';
 import { didYouMean, jsonResult, textResult } from './answers.ts';
@@ -65,14 +65,14 @@ export function registerComponentTools(server: McpServer, services: Services): v
       title: 'Get component docs',
       description:
         'Returns the documentation for one cubeui component: its import line, then the doc sections with its props table and examples. `name` is an export (`CardLayout`), an import path (`@/components/card-layout`) or a registry name (`card-layout`). `index` gives the overview and topic list, `vocabulary` the words every slot prop shares.',
-      inputSchema: {
+      inputSchema: z.object({
         name: z
           .string()
           .min(1)
           .describe(
             'A component (`CardLayout`, `card-layout`), `index`, `vocabulary`, or a topic such as `layout/cards`.',
           ),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('get_component_docs', async ({ name }) => {

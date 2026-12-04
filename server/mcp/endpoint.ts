@@ -1,8 +1,11 @@
-// The /mcp endpoint: Streamable HTTP, stateless (a fresh server and transport per POST), behind a key.
+// The /mcp endpoint: mcp-host's door, which serves 2026-07-28 clients per request and 2025-era clients statelessly,
+// behind a key. server/discover alone gets past without one, so a client that found the door on the LAN can ask what
+// it is.
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { createMcpHttpHandler } from '@cubicecho/mcp-host';
 import { errorMessage } from '@cubicecho/server-kit/graphql';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { Request, RequestHandler, Response } from 'express';
+import { isDiscoverRequest } from '@cubicecho/server-kit/mcp';
+import type { Request, RequestHandler } from 'express';
 import type { Services } from '../core/services.ts';
 import { HttpStatus } from '../core/wire.ts';
 import { createSymphonyMcpServer } from './server.ts';
@@ -13,12 +16,6 @@ export const MCP_ENDPOINT = '/mcp';
 
 /** What an Authorization header's value starts with. */
 const BEARER_PREFIX = 'Bearer ';
-
-/** JSON-RPC's code for an error inside the server. */
-const JSON_RPC_INTERNAL_ERROR = -32603;
-
-/** The one method a stateless endpoint answers. */
-const POST = 'POST';
 
 /** What the MCP handler is built with. */
 export interface McpHandlerOptions {
@@ -73,60 +70,36 @@ function refusal(request: Request, key: string): string | null {
   return keysMatch(given, key) ? null : 'The MCP key is wrong.';
 }
 
-/**
- * Runs one MCP request on a fresh server and transport.
- *
- * @param services - The shared services.
- * @param version - Symphony's version.
- * @param request - The POST, its JSON body already parsed.
- * @param response - Where the answer goes.
- */
-async function handlePost(services: Services, version: string, request: Request, response: Response): Promise<void> {
-  const server = createSymphonyMcpServer(services, version);
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  response.on('close', () => {
-    transport.close().catch(() => {});
-    server.close().catch(() => {});
-  });
-  try {
-    await server.connect(transport);
-    await transport.handleRequest(request, response, request.body);
-  } catch (error) {
-    console.error(LOG_TAG, `request failed: ${errorMessage(error)}`);
-    if (response.headersSent === false) {
-      response.status(HttpStatus.InternalServerError).json({
-        jsonrpc: '2.0',
-        error: { code: JSON_RPC_INTERNAL_ERROR, message: 'Internal server error' },
-        id: null,
-      });
-    }
-  }
-}
+/** The /mcp handler, and how shutdown ends the exchanges still open on it. */
+export type McpDoor = RequestHandler & {
+  /**
+   * Ends in-flight exchanges. Call it once on shutdown, before closing what the tools use.
+   *
+   * @returns When they have ended.
+   */
+  close(): Promise<void>;
+};
 
 /**
- * Builds the /mcp handler. Mount it with `app.all`, behind `express.json`.
+ * Builds the /mcp handler. Mount it with `app.all`, behind `express.json`, and close it on shutdown.
  *
  * @param services - The services /graphql uses too.
  * @param options - The key and the version.
- * @returns The Express handler.
+ * @returns The Express handler, with `close()`.
  */
-export function createMcpHandler(services: Services, options: McpHandlerOptions): RequestHandler {
+export function createMcpHandler(services: Services, options: McpHandlerOptions): McpDoor {
   const { key, version } = options;
-  return async (request, response) => {
-    const refused = refusal(request, key);
+  const door = createMcpHttpHandler(createSymphonyMcpServer(services, version), {}, (error) =>
+    console.error(LOG_TAG, `request failed: ${errorMessage(error)}`),
+  );
+  const handler: RequestHandler = async (request, response) => {
+    const refused = isDiscoverRequest(request.body) ? null : refusal(request, key);
     if (refused !== null) {
       console.warn(LOG_TAG, `refused a ${request.method} from ${request.ip ?? 'unknown'}: ${refused}`);
       response.status(HttpStatus.Unauthorized).json({ error: refused });
       return;
     }
-    const isPost = request.method === POST;
-    if (isPost === false) {
-      response
-        .status(HttpStatus.MethodNotAllowed)
-        .set('Allow', POST)
-        .json({ error: 'This MCP endpoint is stateless: send every message as a POST.' });
-      return;
-    }
-    await handlePost(services, version, request, response);
+    await door(request, response);
   };
+  return Object.assign(handler, { close: () => door.close() });
 }

@@ -1,5 +1,5 @@
 // Resources: the module contract, and each upstream's cached SDL.
-import { type McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { type McpServer, ResourceTemplate } from '@cubicecho/mcp-host';
 import type { Services } from '../core/services.ts';
 import { readModuleContract } from './component-tools.ts';
 import { requireSchema } from './tool-kit.ts';

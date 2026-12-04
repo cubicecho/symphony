@@ -1,7 +1,7 @@
 // How a tool answers: text cut to the MCP budget, and failures as error results an agent can read.
 
+import type { CallToolResult } from '@cubicecho/mcp-host';
 import { errorMessage } from '@cubicecho/server-kit/graphql';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_ANSWER_DEFAULTS } from '../core/defaults.ts';
 
 /** Most close names a "did you mean" offers. */

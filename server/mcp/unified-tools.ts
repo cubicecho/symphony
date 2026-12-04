@@ -1,8 +1,8 @@
 // The tools that shape the graphs and the unified API: the graphs, their concepts, the wiring that lines sources up,
 // and how composing went.
 
+import type { McpServer } from '@cubicecho/mcp-host';
 import { notFound } from '@cubicecho/server-kit/graphql';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ConceptRecord, Services } from '../core/services.ts';
 import { conceptWarnings } from '../gateway/field-conflicts.ts';
@@ -103,7 +103,7 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
     {
       title: 'List concepts',
       description: `Lists the concepts: entities (a Team, say) read and written across several upstreams of a graph as one, served by that graph. Each row says whether it is served now and how many problems stop it; \`get_concept\` gives one in full.`,
-      inputSchema: { graph: graphArg.optional().describe("Only this graph's. Left out for every graph's.") },
+      inputSchema: z.object({ graph: graphArg.optional().describe("Only this graph's. Left out for every graph's.") }),
       annotations: { readOnlyHint: true },
     },
     guard('list_concepts', async ({ graph }) => {
@@ -127,7 +127,7 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
       title: 'Get a concept',
       description:
         "Returns one concept: its definition as saved, the problems that stop it being served now, each placed in a member's document (`member`, `operation`, `line`, `column`) when it has a place, and its `warnings`: fields of its type that several sources provide (`sources`), with the member its `priority` picks and the source that serves it (`servedBy`, null when the gateway picks). An upstream's schema change can break a saved concept.",
-      inputSchema: { concept: conceptArg, graph: conceptGraphArg },
+      inputSchema: z.object({ concept: conceptArg, graph: conceptGraphArg }),
       annotations: { readOnlyHint: true },
     },
     guard('get_concept', async ({ concept, graph }) => {
@@ -143,14 +143,14 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
       title: 'Save a concept',
       description:
         "Stores a concept in a graph, replacing the one with the same name there, and recomposes the graph. Its members must be upstreams of the graph. The definition is checked against every member upstream's cached schema first: a refusal lists each problem with where it is, so fix those and save again.",
-      inputSchema: {
+      inputSchema: z.object({
         definition: z
           .record(z.string(), z.unknown())
           .describe(
             'The concept as JSON: its name, fields and members, each member with its four documents and optionally `app` (its name in the API) and `createByDefault` (false to leave it out of creates that name no apps), plus an optional `priority` map of field name to the member that serves it.',
           ),
         graph: graphArg.optional().describe('The graph to save it in. May be left out while there is only one.'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     guard('save_concept', async ({ definition, graph }) => {
@@ -169,7 +169,7 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
       title: 'Remove a concept',
       description:
         'Deletes a concept and recomposes its graph without it. The upstreams and their data are not touched.',
-      inputSchema: { concept: conceptArg, graph: conceptGraphArg },
+      inputSchema: z.object({ concept: conceptArg, graph: conceptGraphArg }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     guard('remove_concept', async ({ concept, graph }) => {
@@ -185,10 +185,10 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
       title: 'Get source wiring',
       description:
         'Returns the wiring a graph, or the unified API, composes each source with: type and field renames and merge keys, as generated (from the concepts in a graph, from clashing names in the unified API) and with any override applied, plus where each entry came from (`origins`).',
-      inputSchema: {
+      inputSchema: z.object({
         source: sourceArg.optional().describe('One source. Left out for every source that has wiring.'),
         graph: wiringGraphArg,
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('get_wiring', async ({ source, graph }) => {
@@ -210,11 +210,11 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
       title: 'Set a wiring override',
       description:
         "Stores a source's wiring override, replacing any earlier one, and recomposes the graph or the unified API. `renames.types` and `renames.fields` (keyed `SourceType.field`) map to the new name, or to null to drop a generated rename; `mergeKeys` replace generated keys for the same type; `removeMergeKeys` drops generated keys by type.",
-      inputSchema: {
+      inputSchema: z.object({
         source: sourceArg,
         override: z.record(z.string(), z.unknown()).describe('The override as JSON; `upstream` may be left out.'),
         graph: wiringGraphArg,
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     guard('set_wiring_override', async ({ source, override, graph }) =>
@@ -227,7 +227,7 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
     {
       title: 'Clear a wiring override',
       description: "Deletes a source's wiring override, so it is composed with its generated wiring alone.",
-      inputSchema: { source: sourceArg, graph: wiringGraphArg },
+      inputSchema: z.object({ source: sourceArg, graph: wiringGraphArg }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     guard('clear_wiring_override', async ({ source, graph }) => {
@@ -241,7 +241,9 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
     {
       title: 'Get unified API status',
       description: `Says whether a graph, or the unified API at ${UNIFIED_ENDPOINT} when no graph is given, is serving (\`starting\`, \`ready\` or \`failed\`), when it was last composed, its sources, the concept and wiring problems that left things out, the field-conflict \`warnings\` (a field several sources provide, and which serves it), and the last failed composition with its issues. A failed recompose keeps the last good one serving.`,
-      inputSchema: { graph: graphArg.optional().describe('The graph to ask about. Left out for the unified API.') },
+      inputSchema: z.object({
+        graph: graphArg.optional().describe('The graph to ask about. Left out for the unified API.'),
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('get_unified_status', async ({ graph }) => {

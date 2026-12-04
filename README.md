@@ -64,8 +64,9 @@ Card any more.
 **Advertise on the local network** with `LAN_ADVERTISE=true` (off by default): Symphony then also announces itself
 over mDNS as an `_mcp._tcp` service once it is listening, so it can be found without knowing its address, and says
 goodbye on shutdown. The announcement names the `Authorization` header a call needs, never the key
-([`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery)). mDNS needs multicast, which Docker's default bridge network drops: in a container, use
-`network_mode: host` (commented in `docker-compose.yml`) for the announcement to reach the LAN.
+([`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery)). mDNS needs multicast, which Docker's
+default bridge network drops: in a container, use `network_mode: host` (commented in `docker-compose.yml`) for the
+announcement to reach the LAN.
 
 **Find GraphQL APIs on the local network** with `LAN_DISCOVER=true` (off by default). Symphony then watches for
 `_graphql._tcp` services, the ones apps advertise with
@@ -117,7 +118,7 @@ server/   Express + graphql-yoga + drizzle on Postgres 18 (DATABASE_URL). PGlite
   concepts/   concepts as data: validation, the generated concept subgraph and its engine
   gateway/    the graphs and the unified API: graph, concept and wiring storage, field conflicts, name clashes,
               composition, and the hot-swapped gateways under /unified (docs/spike-gateway.md, "Graphs")
-  mcp/        the agents' door (MCP SDK, stateless Streamable HTTP)
+  mcp/        the agents' door (@cubicecho/mcp-host: MCP 2026-07-28 and 2025-era clients on one URL)
   discovery/  the mDNS announcement of /mcp (@cubicecho/mcp-discovery), and GraphQL APIs found on the LAN as
               upstreams (@cubicecho/graphql-mdns-discovery)
   catalog/    cubeui component catalogue and docs (synced by `npm run catalog:sync`)
