@@ -1,3 +1,18 @@
+# [4.0.0](https://github.com/cubicecho/symphony/compare/v3.5.0...v4.0.0) (2026-12-05)
+
+* feat!: move to server-kit 0.20 and announce /mcp for server/discover ([ad8e637](https://github.com/cubicecho/symphony/commit/ad8e637c5fa434d5658110c67fa351934eedd589))
+
+### Features
+
+* keep secret upstream headers encrypted in Symphony ([e2e4811](https://github.com/cubicecho/symphony/commit/e2e4811163ebd6533470f341c7aebb1d4ddea75f))
+* serve /mcp on @cubicecho/mcp-host, for both protocol eras ([e6592ba](https://github.com/cubicecho/symphony/commit/e6592bac8309bf4005e1f8b32f410442beae30f0))
+
+### BREAKING CHANGES
+
+* /.well-known/ai-catalog.json and /mcp/server-card are no
+  longer served. Discover Symphony over mDNS and ask /mcp with
+  server/discover instead.
+
 # [3.5.0](https://github.com/cubicecho/symphony/compare/v3.4.0...v3.5.0) (2026-12-04)
 
 ### Features
