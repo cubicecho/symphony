@@ -21,7 +21,7 @@ import {
 const WEB_PROTOCOLS = ['http:', 'https:'];
 /** A header value that names a server environment variable instead of holding the secret. */
 // biome-ignore lint/suspicious/noTemplateCurlyInString: the server's reference syntax, shown as typed.
-const ENV_REFERENCE_EXAMPLE = '${env:SYMPHONY_SHOP_TOKEN}';
+const ENV_REFERENCE_EXAMPLE = '${env:SYMPHONY_UPSTREAM_SHOP_TOKEN}';
 /** The longest upstream name the server takes. */
 const MAX_NAME_CHARS = 60;
 /** The kind an upstream is unless it says otherwise. */

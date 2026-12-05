@@ -3,7 +3,7 @@ export const TYPE_DEFS = /* GraphQL */ `
   "Any JSON value."
   scalar JSON
 
-  "A header Symphony sends with every request to an upstream. The value may hold \${env:SYMPHONY_…} references."
+  "A header Symphony sends with every request to an upstream. The value may hold \${env:SYMPHONY_UPSTREAM_…} references."
   type Header {
     name: String!
     "As written: a reference is shown as the reference, never as what it resolves to. Empty for a secret header."

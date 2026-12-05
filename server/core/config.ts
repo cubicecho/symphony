@@ -5,6 +5,10 @@ import { DISCOVERY_DEFAULTS, SERVER_DEFAULTS, SUBSCRIPTION_DEFAULTS, type Subscr
 
 /** A postgres:// (or postgresql://) URL. Anything else in DATABASE_URL is refused by preflight. */
 export const POSTGRES_URL = /^postgres(ql)?:\/\//;
+/** The variable holding where Postgres is, its password included. */
+export const DATABASE_URL_ENV = 'DATABASE_URL';
+/** The variable holding the key MCP clients send. */
+export const MCP_KEY_ENV = 'SYMPHONY_MCP_KEY';
 
 /**
  * Reads a whole-number environment variable.
@@ -85,7 +89,7 @@ export function host(): string {
  * @returns `DATABASE_URL`. Preflight has refused an empty one.
  */
 export function databaseUrl(): string {
-  return process.env.DATABASE_URL ?? '';
+  return process.env[DATABASE_URL_ENV] ?? '';
 }
 
 /**
@@ -126,7 +130,7 @@ export function subscriptionSettings(): SubscriptionSettings {
  * @returns `SYMPHONY_MCP_KEY`, or empty, which shuts /mcp.
  */
 export function mcpKey(): string {
-  return process.env.SYMPHONY_MCP_KEY ?? '';
+  return process.env[MCP_KEY_ENV] ?? '';
 }
 
 /**

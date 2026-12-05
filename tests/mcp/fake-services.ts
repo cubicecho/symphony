@@ -84,7 +84,7 @@ export function createFakeServices(
       kind: UpstreamKind.GraphQL,
       url: FIXTURE_URL,
       specUrl: null,
-      headers: [{ name: 'authorization', value: '${env:SYMPHONY_SECRET}' }],
+      headers: [{ name: 'authorization', value: '${env:SYMPHONY_UPSTREAM_SECRET}' }],
       schema: {
         schema,
         sdl: FIXTURE_SDL,

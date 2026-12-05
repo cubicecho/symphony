@@ -41,7 +41,7 @@ import type { OpenAPISource } from '../gateway/sources.ts';
 import { CONCEPT_SOURCE_NAME } from '../gateway/wiring.ts';
 import { assertOpenAPIDocument, createOpenAPIExecutors, introspectOpenAPI } from './openapi.ts';
 import { SECRET_KEY_ENV, type SecretBox, secretBoxOf } from './secret-box.ts';
-import { createSecretResolver, type SecretResolver } from './secrets.ts';
+import { createSecretResolver, firstReferenceProblem, type SecretResolver } from './secrets.ts';
 import { EVENT_STREAM, readServerSentEvents, SseEvent } from './sse.ts';
 
 /** A header name as HTTP allows it. */
@@ -138,12 +138,23 @@ type CleanInput = Omit<UpstreamInput, 'headers'> & {
  * @param header - The header, its name trimmed.
  * @param stored - The headers stored before, whose secret a blank value keeps.
  * @param box - Seals secrets; null when `SYMPHONY_SECRET_KEY` is not set.
+ * @param envPrefix - What a `${env:…}` reference's variable must start with.
  * @returns The header to store.
- * @throws BAD_USER_INPUT when a secret has no value to seal or keep, or nothing to seal it with.
+ * @throws BAD_USER_INPUT when a secret has no value to seal or keep, or nothing to seal it with, or a reference names
+ * a variable no header may read.
  */
-function storedHeaderOf(header: HeaderInput, stored: readonly StoredHeader[], box: SecretBox | null): StoredHeader {
+function storedHeaderOf(
+  header: HeaderInput,
+  stored: readonly StoredHeader[],
+  box: SecretBox | null,
+  envPrefix: string,
+): StoredHeader {
   const value = header.value ?? '';
   if (header.secret !== true) {
+    const problem = firstReferenceProblem(value, envPrefix);
+    if (problem !== null) {
+      throw badInput(problem);
+    }
     return { name: header.name, value };
   }
   const kept = stored.find((one) => one.secret === true && one.name === header.name);
@@ -170,10 +181,16 @@ function storedHeaderOf(header: HeaderInput, stored: readonly StoredHeader[], bo
  * @param input - Name, kind, URLs and headers.
  * @param stored - What the upstream holds now, for an update; null when adding.
  * @param box - Seals secret headers; null when `SYMPHONY_SECRET_KEY` is not set.
+ * @param envPrefix - What a `${env:…}` reference's variable must start with.
  * @returns The same, trimmed, with its kind and spec URL set and its secrets sealed.
  * @throws BAD_USER_INPUT naming the first problem.
  */
-function cleanInput(input: UpstreamInput, stored: StoredParts | null, box: SecretBox | null): CleanInput {
+function cleanInput(
+  input: UpstreamInput,
+  stored: StoredParts | null,
+  box: SecretBox | null,
+  envPrefix: string,
+): CleanInput {
   const name = input.name.trim();
   const isNameValid = NAME_PATTERN.test(name) && name.length <= MAX_NAME_CHARS;
   if (isNameValid === false) {
@@ -198,7 +215,7 @@ function cleanInput(input: UpstreamInput, stored: StoredParts | null, box: Secre
   if (badHeader !== undefined) {
     throw badInput(`"${badHeader.name}" is not a valid header name.`);
   }
-  const headers = named.map((header) => storedHeaderOf(header, stored?.headers ?? [], box));
+  const headers = named.map((header) => storedHeaderOf(header, stored?.headers ?? [], box, envPrefix));
   const clean: CleanInput = { name, kind, url, specUrl, headers };
   // Left out, an update keeps the stored key; only a caller that names it changes it.
   if (input.discoveredKey !== undefined) {
@@ -730,7 +747,7 @@ export function createUpstreamService(
     },
 
     add: async (input) => {
-      const clean = cleanInput(input, null, secretBoxOf(env));
+      const clean = cleanInput(input, null, secretBoxOf(env), settings.secretEnvPrefix);
       let row: UpstreamRow | undefined;
       try {
         [row] = await db.insert(upstreams).values(clean).returning();
@@ -755,7 +772,7 @@ export function createUpstreamService(
 
     update: async (id, input) => {
       const existing = await requireRow(id);
-      const clean = cleanInput(input, existing, secretBoxOf(env));
+      const clean = cleanInput(input, existing, secretBoxOf(env), settings.secretEnvPrefix);
       // A linked upstream follows its API around the network; a URL typed by hand ends that, or the next sighting
       // would put the old one back.
       const isMovedByHand = clean.discoveredKey === undefined && clean.url !== existing.url;

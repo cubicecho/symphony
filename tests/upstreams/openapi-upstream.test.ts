@@ -13,7 +13,7 @@ import {
 const TOKEN = 'billing-token';
 /** A URL that answers 200 with JSON that is not an OpenAPI document. */
 const NOT_A_SPEC_URL = `${BILLING_URL}/not-a-spec.json`;
-const billingHeaders = [{ name: 'authorization', value: 'Bearer ${env:SYMPHONY_BILLING_TOKEN}' }];
+const billingHeaders = [{ name: 'authorization', value: 'Bearer ${env:SYMPHONY_UPSTREAM_BILLING_TOKEN}' }];
 
 let opened: OpenedDatabase;
 let billing: BillingFixture;
@@ -28,7 +28,7 @@ beforeAll(async () => {
       const url = input instanceof Request ? input.url : String(input);
       return url === NOT_A_SPEC_URL ? Promise.resolve(Response.json({ hello: 'world' })) : billing.fetch(input, init);
     },
-    env: { SYMPHONY_BILLING_TOKEN: TOKEN },
+    env: { SYMPHONY_UPSTREAM_BILLING_TOKEN: TOKEN },
   });
 });
 afterAll(() => opened.close());
