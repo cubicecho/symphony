@@ -185,7 +185,9 @@ export function createLanUpstreamService(deps: LanUpstreamDeps): LanUpstreams {
       if (linked) {
         throw conflict(`${key} is already the upstream ${linked.name}.`);
       }
-      const given = new Set(headers.filter((header) => header.value.trim() !== '').map((header) => header.name.trim()));
+      const given = new Set(
+        headers.filter((header) => (header.value ?? '').trim() !== '').map((header) => header.name.trim()),
+      );
       const missing = sighting.found.connection.requiredHeaders.filter((header) => given.has(header) === false);
       if (missing.length > 0) {
         throw badInput(`${key} needs ${missing.join(', ')}: give a value for each.`);

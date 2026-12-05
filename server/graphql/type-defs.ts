@@ -6,13 +6,20 @@ export const TYPE_DEFS = /* GraphQL */ `
   "A header Symphony sends with every request to an upstream. The value may hold \${env:SYMPHONY_…} references."
   type Header {
     name: String!
-    "As written: a reference is shown as the reference, never as what it resolves to."
+    "As written: a reference is shown as the reference, never as what it resolves to. Empty for a secret header."
     value: String!
+    "Sealed at rest with SYMPHONY_SECRET_KEY; its value is never served."
+    secret: Boolean!
+    "Whether it has a value. For a secret header, the only thing served about it."
+    valueSet: Boolean!
   }
 
   input HeaderInput {
     name: String!
-    value: String!
+    "For a secret header: the secret, sealed before it is stored. Left out, null or empty, an update keeps the secret stored under this name."
+    value: String
+    "Seal the value at rest and never serve it. Needs SYMPHONY_SECRET_KEY on the server."
+    secret: Boolean
   }
 
   "The last introspection of an upstream."

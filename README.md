@@ -3,7 +3,7 @@
 One UI for the cubicecho apps: it talks to each headless server over GraphQL, and to agents over MCP.
 It builds runtime web UIs over GraphQL APIs that have none of their own.
 
-- **Upstreams.** Register a GraphQL API: its URL, plus headers kept on the server. Symphony introspects it and caches the schema.
+- **Upstreams.** Register a GraphQL API: its URL, plus headers kept on the server. Symphony introspects it and caches the schema. A header marked **Secret** (an API token) is encrypted at rest with `SYMPHONY_SECRET_KEY` and never served back, only whether it is set; leaving it blank on save keeps it. A header may instead reference a server variable, `${env:SYMPHONY_…}`.
 - **REST upstreams.** A REST API with an OpenAPI 3 document is an upstream too (kind `OPENAPI`): give its base URL and its document's URL. Symphony generates a GraphQL schema from the document (one root field per `operationId`), and runs each query on a gateway of its own that makes the REST calls, with the upstream's headers. It can join a graph like any other upstream. It has no subscriptions.
 - **Modules.** A module is one React (TSX) file over one or more upstreams, listed in order. Plain `gql` documents go to the first (the default), and `gql.from('<name>')` documents to another. Agents write them over MCP, and people write them in the web editor.
 - **Checks.** Symphony checks every module (allowed imports, a default export, and GraphQL documents each validated against its own upstream's cached schema), then compiles it with esbuild. Errors come back with line and column, so an agent can fix them and submit again.

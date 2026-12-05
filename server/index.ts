@@ -16,6 +16,7 @@ import {
 import { openDatabase } from './db/client.ts';
 import { mcpAnnouncement } from './discovery/endpoints.ts';
 import { createApp, WEB_DIST } from './http/app.ts';
+import { MIN_SECRET_KEY_CHARS, SECRET_KEY_ENV, secretBoxOf } from './upstreams/secret-box.ts';
 
 const opened = openDatabase(databaseUrl(), isProduction());
 // Before migrating, so a server that is too old is refused with nothing changed.
@@ -50,6 +51,11 @@ const server = app.listen(port(), host(), () => {
   console.log(`[server] symphony ${version()} ready at http://${host()}:${port()}`);
   if (key === '') {
     console.warn('[mcp] SYMPHONY_MCP_KEY is not set, so /mcp refuses every call. Set it in .env to let agents in.');
+  }
+  if (secretBoxOf(process.env) === null) {
+    console.warn(
+      `[upstreams] ${SECRET_KEY_ENV} is unset (or under ${MIN_SECRET_KEY_CHARS} characters), so no secret header can be stored or sent.`,
+    );
   }
   // After listen, so a router that finds the announcement can already reach /mcp.
   void advertiser.sync();

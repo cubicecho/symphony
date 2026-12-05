@@ -24,6 +24,7 @@ import {
   type CachedSchema,
   type GraphQLRequest,
   type GraphQLResponseBody,
+  type HeaderInput,
   type SubscribeOptions,
   type Upstream,
   UpstreamChange,
@@ -35,10 +36,11 @@ import {
 } from '../core/services.ts';
 import { MS_PER_SECOND } from '../core/wire.ts';
 import type { Database } from '../db/client.ts';
-import { modules, moduleUpstreams, upstreamSchemas, upstreams } from '../db/schema.ts';
+import { modules, moduleUpstreams, type StoredHeader, upstreamSchemas, upstreams } from '../db/schema.ts';
 import type { OpenAPISource } from '../gateway/sources.ts';
 import { CONCEPT_SOURCE_NAME } from '../gateway/wiring.ts';
 import { assertOpenAPIDocument, createOpenAPIExecutors, introspectOpenAPI } from './openapi.ts';
+import { SECRET_KEY_ENV, type SecretBox, secretBoxOf } from './secret-box.ts';
 import { createSecretResolver, type SecretResolver } from './secrets.ts';
 import { EVENT_STREAM, readServerSentEvents, SseEvent } from './sse.ts';
 
@@ -117,18 +119,61 @@ function cleanSpecUrl(kind: UpstreamKind, specUrl: string | null): string | null
   return hasSpecUrl ? cleanUrl(specUrl, 'the OpenAPI document') : null;
 }
 
+/** What an upstream already holds, which an update keeps where the input leaves it out. */
+interface StoredParts {
+  kind: UpstreamKind;
+  headers: StoredHeader[];
+}
+
+/** An upstream's input once it is checked: its kind and spec URL set, and its headers as they are stored. */
+type CleanInput = Omit<UpstreamInput, 'headers'> & {
+  kind: UpstreamKind;
+  specUrl: string | null;
+  headers: StoredHeader[];
+};
+
+/**
+ * Turns one header as given into the header as stored, sealing a secret one.
+ *
+ * @param header - The header, its name trimmed.
+ * @param stored - The headers stored before, whose secret a blank value keeps.
+ * @param box - Seals secrets; null when `SYMPHONY_SECRET_KEY` is not set.
+ * @returns The header to store.
+ * @throws BAD_USER_INPUT when a secret has no value to seal or keep, or nothing to seal it with.
+ */
+function storedHeaderOf(header: HeaderInput, stored: readonly StoredHeader[], box: SecretBox | null): StoredHeader {
+  const value = header.value ?? '';
+  if (header.secret !== true) {
+    return { name: header.name, value };
+  }
+  const kept = stored.find((one) => one.secret === true && one.name === header.name);
+  // A blank value keeps the stored secret; so does the sealed value itself, which is what an update that passes the
+  // stored headers back (a LAN upstream following its API) sends.
+  const isKept = kept !== undefined && (value === '' || value === kept.value);
+  if (isKept) {
+    return kept;
+  }
+  if (value === '') {
+    throw badInput(`The secret header ${header.name} needs a value.`);
+  }
+  if (box === null) {
+    throw badInput(
+      `Set ${SECRET_KEY_ENV} on the Symphony server (at least 16 characters, such as one from \`openssl rand -hex 32\`) to store a secret header. Secrets are encrypted with it, and never stored in the clear.`,
+    );
+  }
+  return { name: header.name, value: box.seal(value), secret: true };
+}
+
 /**
  * Checks and tidies what a person or agent typed.
  *
  * @param input - Name, kind, URLs and headers.
- * @param [storedKind] - The kind an update keeps when the input leaves it out.
- * @returns The same, trimmed, with its kind and spec URL always set.
+ * @param stored - What the upstream holds now, for an update; null when adding.
+ * @param box - Seals secret headers; null when `SYMPHONY_SECRET_KEY` is not set.
+ * @returns The same, trimmed, with its kind and spec URL set and its secrets sealed.
  * @throws BAD_USER_INPUT naming the first problem.
  */
-function cleanInput(
-  input: UpstreamInput,
-  storedKind: UpstreamKind = UpstreamKind.GraphQL,
-): UpstreamInput & { kind: UpstreamKind; specUrl: string | null } {
+function cleanInput(input: UpstreamInput, stored: StoredParts | null, box: SecretBox | null): CleanInput {
   const name = input.name.trim();
   const isNameValid = NAME_PATTERN.test(name) && name.length <= MAX_NAME_CHARS;
   if (isNameValid === false) {
@@ -141,19 +186,20 @@ function cleanInput(
       `"${CONCEPT_SOURCE_NAME}" is the unified gateway's name for the concept subgraph; pick another name.`,
     );
   }
-  const kind = input.kind ?? storedKind;
+  const kind = input.kind ?? stored?.kind ?? UpstreamKind.GraphQL;
   const isKnownKind = Object.values(UpstreamKind).includes(kind);
   if (isKnownKind === false) {
     throw badInput(`"${kind}" is not an upstream kind: give one of ${Object.values(UpstreamKind).join(', ')}.`);
   }
   const url = cleanUrl(input.url, URL_MEANING[kind]);
   const specUrl = cleanSpecUrl(kind, input.specUrl ?? null);
-  const headers = input.headers.map((header) => ({ name: header.name.trim(), value: header.value }));
-  const badHeader = headers.find((header) => HEADER_NAME.test(header.name) === false);
+  const named = input.headers.map((header) => ({ ...header, name: header.name.trim() }));
+  const badHeader = named.find((header) => HEADER_NAME.test(header.name) === false);
   if (badHeader !== undefined) {
     throw badInput(`"${badHeader.name}" is not a valid header name.`);
   }
-  const clean: UpstreamInput & { kind: UpstreamKind; specUrl: string | null } = { name, kind, url, specUrl, headers };
+  const headers = named.map((header) => storedHeaderOf(header, stored?.headers ?? [], box));
+  const clean: CleanInput = { name, kind, url, specUrl, headers };
   // Left out, an update keeps the stored key; only a caller that names it changes it.
   if (input.discoveredKey !== undefined) {
     clean.discoveredKey = input.discoveredKey;
@@ -493,7 +539,7 @@ export function createUpstreamService(
   const headersFor = (row: UpstreamRow, secrets: SecretResolver, accept: string): Headers => {
     const headers = new Headers({ 'content-type': 'application/json', accept });
     for (const header of row.headers) {
-      headers.set(header.name, secrets.resolve(header.value));
+      headers.set(header.name, secrets.resolveHeader(header));
     }
     return headers;
   };
@@ -510,7 +556,7 @@ export function createUpstreamService(
     name: row.name,
     endpoint: row.url,
     specUrl: row.specUrl ?? '',
-    headers: Object.fromEntries(row.headers.map((header) => [header.name, secrets.resolve(header.value)])),
+    headers: Object.fromEntries(row.headers.map((header) => [header.name, secrets.resolveHeader(header)])),
   });
 
   /**
@@ -684,7 +730,7 @@ export function createUpstreamService(
     },
 
     add: async (input) => {
-      const clean = cleanInput(input);
+      const clean = cleanInput(input, null, secretBoxOf(env));
       let row: UpstreamRow | undefined;
       try {
         [row] = await db.insert(upstreams).values(clean).returning();
@@ -709,7 +755,7 @@ export function createUpstreamService(
 
     update: async (id, input) => {
       const existing = await requireRow(id);
-      const clean = cleanInput(input, existing.kind);
+      const clean = cleanInput(input, existing, secretBoxOf(env));
       // A linked upstream follows its API around the network; a URL typed by hand ends that, or the next sighting
       // would put the old one back.
       const isMovedByHand = clean.discoveredKey === undefined && clean.url !== existing.url;
