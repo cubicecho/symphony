@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
+import { type Announce, type Announcement, createLanAdvertiser } from '@cubicecho/server-kit/discovery';
 import type { OpenedDatabase } from '../../server/db/client.ts';
-import { mcpAnnouncement } from '../../server/discovery/endpoints.ts';
+import { lanAnnouncement } from '../../server/discovery/endpoints.ts';
 import { createApp } from '../../server/http/app.ts';
 import { openTestDatabase } from '../db.ts';
 
@@ -24,15 +25,36 @@ afterAll(async () => {
 });
 
 describe('discovery', () => {
-  it('announces /mcp under one DNS label, naming the header a call needs but never the key', () => {
-    const announcement = mcpAnnouncement({ port: 3000, host: 'nas.lan' });
-    expect(announcement).toEqual({
-      name: 'Symphony on nas-lan',
-      port: 3000,
-      path: '/mcp',
-      requiredHeaders: ['Authorization'],
+  it('announces /graphql and /mcp under one DNS label, naming the header /mcp needs but never the key', async () => {
+    const announced: Record<string, Announcement[]> = { graphql: [], mcp: [] };
+    const recorder =
+      (type: string): Announce =>
+      async (announcement) => {
+        announced[type]?.push(announcement);
+        return { stop: async () => {} };
+      };
+    const advertiser = createLanAdvertiser({
+      isWanted: () => true,
+      options: () => lanAnnouncement({ port: 3000, host: 'nas.lan' }),
+      log: () => {},
+      announce: { graphql: recorder('graphql'), mcp: recorder('mcp') },
     });
-    expect(JSON.stringify(announcement)).not.toContain(KEY);
+    await advertiser.sync();
+    await advertiser.close();
+
+    expect(announced.graphql).toEqual([
+      expect.objectContaining({ name: 'Symphony on nas-lan', port: 3000, path: '/graphql' }),
+    ]);
+    expect(announced.graphql?.[0]?.requiredHeaders).toBeUndefined();
+    expect(announced.mcp).toEqual([
+      expect.objectContaining({
+        name: 'Symphony on nas-lan',
+        port: 3000,
+        path: '/mcp',
+        requiredHeaders: ['Authorization'],
+      }),
+    ]);
+    expect(JSON.stringify(announced)).not.toContain(KEY);
   });
 
   it('serves no AI Catalog any more, while /mcp still asks for a key', async () => {
