@@ -53,6 +53,8 @@ export interface UpstreamSettings {
    * name one of Symphony's own settings; those are refused by name as well (server/upstreams/secrets.ts).
    */
   secretEnvPrefix: string;
+  /** Most redirects followed for one request. Only redirects within the request's origin are followed. */
+  maxRedirects: number;
 }
 
 export const UPSTREAM_DEFAULTS: Readonly<UpstreamSettings> = Object.freeze({
@@ -60,6 +62,7 @@ export const UPSTREAM_DEFAULTS: Readonly<UpstreamSettings> = Object.freeze({
   proxyTimeoutMs: 30_000,
   maxResponseBytes: 5_000_000,
   secretEnvPrefix: 'SYMPHONY_UPSTREAM_',
+  maxRedirects: 5,
 });
 
 /** Bounds on the subscription streams the proxy holds open (`POST /proxy/:upstreamId` with `accept: text/event-stream`). */
