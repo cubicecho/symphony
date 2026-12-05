@@ -8,10 +8,15 @@ import type { ConceptProblem } from '../concepts/validate.ts';
 import type { UpstreamKind } from '../core/services.ts';
 import type { WiringOverride } from '../gateway/wiring.ts';
 
-/** One header sent with every request to an upstream. The value may hold `${env:NAME}` references. */
+/**
+ * One header sent with every request to an upstream. A secret one's value is sealed (upstreams/secret-box.ts);
+ * any other's may hold `${env:NAME}` references.
+ */
 export interface StoredHeader {
   name: string;
   value: string;
+  /** Sealed at rest and never served. Absent on headers stored before secrets existed. */
+  secret?: boolean;
 }
 
 /** One problem a module's compile found, kept with the module. */

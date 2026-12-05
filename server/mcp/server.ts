@@ -1,5 +1,5 @@
 // One MCP server over the shared services: every tool and resource an agent gets.
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { createMcpServer, type McpServerFactory } from '@cubicecho/mcp-host';
 import type { Services } from '../core/services.ts';
 import { registerComponentTools } from './component-tools.ts';
 import { registerModuleTools } from './module-tools.ts';
@@ -22,19 +22,24 @@ const INSTRUCTIONS = [
 ].join(' ');
 
 /**
- * Makes an MCP server with Symphony's tools and resources.
+ * Describes Symphony's MCP server once: the factory each request's instance is built from. Call it once per door.
  *
  * @param services - The shared services.
- * @param version - Symphony's version, for the handshake.
- * @returns The server, not yet connected to a transport.
+ * @param version - Symphony's version, as clients see it.
+ * @returns The factory; every instance it builds has the same tools and resources.
  */
-export function createSymphonyMcpServer(services: Services, version: string): McpServer {
-  const server = new McpServer({ name: SERVER_NAME, version }, { instructions: INSTRUCTIONS });
-  registerUpstreamTools(server, services);
-  registerComponentTools(server, services);
-  registerModuleTools(server, services);
-  registerUnifiedTools(server, services);
-  registerProposalTools(server, services);
-  registerResources(server, services);
-  return server;
+export function createSymphonyMcpServer(services: Services, version: string): McpServerFactory {
+  return createMcpServer({
+    name: SERVER_NAME,
+    version,
+    instructions: INSTRUCTIONS,
+    register: (server) => {
+      registerUpstreamTools(server, services);
+      registerComponentTools(server, services);
+      registerModuleTools(server, services);
+      registerUnifiedTools(server, services);
+      registerProposalTools(server, services);
+      registerResources(server, services);
+    },
+  });
 }

@@ -1,7 +1,7 @@
 // The tools that check, store and read modules.
 
+import type { McpServer } from '@cubicecho/mcp-host';
 import { badInput, notFound } from '@cubicecho/server-kit/graphql';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Services } from '../core/services.ts';
 import type { StoredCompileError } from '../db/schema.ts';
@@ -97,11 +97,11 @@ export function registerModuleTools(server: McpServer, services: Services): void
       title: 'Check a module',
       description:
         "Compiles a module against its upstreams' schemas without saving it, and lists the errors as `line:column [STAGE] message`. Each gql document is checked against its own upstream. Use it while iterating; `submit_module` runs the same checks and stores the result.",
-      inputSchema: {
+      inputSchema: z.object({
         upstreams: upstreamsArg,
         upstream: upstreamArg,
         source: sourceArg,
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('check_module', async ({ upstreams, upstream, source }) => {
@@ -119,7 +119,7 @@ export function registerModuleTools(server: McpServer, services: Services): void
       title: 'Submit a module',
       description:
         'Compiles and stores a module. It is stored even when it fails, with its errors, so pass the returned `id` on every resubmit to update the same module instead of making a new one. When `ok` is true a person can place it on a page in Symphony.',
-      inputSchema: {
+      inputSchema: z.object({
         name: z.string().min(1).describe('A short title people see when placing it, such as "Recent orders".'),
         upstreams: upstreamsArg,
         upstream: upstreamArg,
@@ -130,7 +130,7 @@ export function registerModuleTools(server: McpServer, services: Services): void
           .min(1)
           .optional()
           .describe('The id from an earlier submit, to update that module. Left out to create one.'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     guard('submit_module', async ({ name, upstreams, upstream, source, description, id }) => {
@@ -188,7 +188,9 @@ export function registerModuleTools(server: McpServer, services: Services): void
       title: 'Get a module',
       description:
         'Returns one stored module: its name, upstreams (the default first), status, version, the errors of its last compile, and its full source. Use it to fix or extend a module, then `submit_module` with the same id.',
-      inputSchema: { id: z.string().min(1).describe("The module's id, from `list_modules` or `submit_module`.") },
+      inputSchema: z.object({
+        id: z.string().min(1).describe("The module's id, from `list_modules` or `submit_module`."),
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('get_module', async ({ id }) => {

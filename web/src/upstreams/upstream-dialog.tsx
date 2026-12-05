@@ -1,7 +1,7 @@
 import { useStore } from '@tanstack/react-form';
 import { useState } from 'react';
-import type { UpstreamKind } from '@/__generated__/graphql';
-import { InputField, SelectField, useAppForm } from '@/components/app-form';
+import type { HeaderInput, UpstreamKind } from '@/__generated__/graphql';
+import { CheckboxField, InputField, SelectField, useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
 import { FieldRow } from '@/components/field-row';
 import { Alert } from '@/components/ui/alert';
@@ -50,7 +50,11 @@ interface UpstreamDialogProps {
 /** One header row as the form holds it. */
 interface HeaderDraft {
   name: string;
+  /** For a secret already stored, blank keeps it. */
   value: string;
+  secret: boolean;
+  /** Whether a secret is stored under this row already, which the server never sends back. */
+  stored: boolean;
 }
 
 /** What the form holds. */
@@ -81,6 +85,19 @@ function checkUrl(value: string, example: string): string | undefined {
 }
 
 /**
+ * What a header's value box says while it is empty.
+ *
+ * @param header - The row.
+ * @returns A hint for a secret, stored or not, and an example otherwise.
+ */
+function secretPlaceholder(header: HeaderDraft): string {
+  if (header.stored) {
+    return 'Saved. Type a new value to replace it.';
+  }
+  return header.secret ? 'Bearer dh_…' : `Bearer ${ENV_REFERENCE_EXAMPLE}`;
+}
+
+/**
  * A name the server takes, made from what a found API calls itself.
  *
  * @param found - The found API.
@@ -102,22 +119,35 @@ function suggestedName(found: DiscoveredUpstream): string {
  * @param required - The header names the API asks for.
  * @returns Why it is refused, or undefined.
  */
-function checkRequiredHeaders(headers: HeaderDraft[], required: readonly string[]): string | undefined {
-  const given = new Set(headers.filter((header) => header.value.trim() !== '').map((header) => header.name.trim()));
+function checkRequiredHeaders(headers: HeaderInput[], required: readonly string[]): string | undefined {
+  const given = new Set(
+    headers.filter((header) => (header.value ?? '').trim() !== '').map((header) => header.name.trim()),
+  );
   const missing = required.filter((name) => given.has(name) === false);
   return missing.length === 0 ? undefined : `This API needs a value for ${missing.join(', ')}.`;
 }
 
 /**
- * Drops the header rows left wholly blank and trims the rest.
+ * Drops the header rows left wholly blank and trims the rest. A stored secret left blank is kept: the server keeps
+ * its value.
  *
  * @param headers - The rows as typed.
  * @returns What the API takes.
  */
-function cleanHeaders(headers: HeaderDraft[]): HeaderDraft[] {
+function cleanHeaders(headers: HeaderDraft[]): HeaderInput[] {
   return headers
-    .map((header) => ({ name: header.name.trim(), value: header.value.trim() }))
-    .filter((header) => header.name !== '' || header.value !== '');
+    .filter((header) => header.name.trim() !== '' || header.value.trim() !== '' || header.stored)
+    .map((header) => ({ name: header.name.trim(), value: header.value.trim(), secret: header.secret }));
+}
+
+/**
+ * A blank header row.
+ *
+ * @param name - Its name, if known.
+ * @returns The row.
+ */
+function blankHeader(name = ''): HeaderDraft {
+  return { name, value: '', secret: false, stored: false };
 }
 
 /**
@@ -134,7 +164,7 @@ function draftOf(upstream: Upstream | undefined, discovered: DiscoveredUpstream 
       kind: GRAPHQL_KIND,
       url: discovered.url,
       specUrl: '',
-      headers: discovered.requiredHeaders.map((name) => ({ name, value: '' })),
+      headers: discovered.requiredHeaders.map((name) => blankHeader(name)),
     };
   }
   return {
@@ -142,7 +172,13 @@ function draftOf(upstream: Upstream | undefined, discovered: DiscoveredUpstream 
     kind: upstream?.kind ?? GRAPHQL_KIND,
     url: upstream?.url ?? '',
     specUrl: upstream?.specUrl ?? '',
-    headers: upstream?.headers.map(({ name, value }) => ({ name, value })) ?? [],
+    headers:
+      upstream?.headers.map(({ name, value, secret, valueSet }) => ({
+        name,
+        value,
+        secret,
+        stored: secret && valueSet,
+      })) ?? [],
   };
 }
 
@@ -283,11 +319,12 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
               <fieldset className="grid gap-3">
                 <legend className="font-medium text-foreground text-sm">Headers</legend>
                 <p className="text-foreground/60 text-sm">
-                  Sent with every request to this upstream, from the server only. A value may be a reference such as{' '}
-                  <code className="font-mono">{ENV_REFERENCE_EXAMPLE}</code>, read from the server’s environment, so the
-                  secret is never stored here.
+                  Sent with every request to this upstream, from the server only. Mark a token or key{' '}
+                  <span className="font-medium">Secret</span>: it is encrypted before it is stored and never shown
+                  again. A value may also be a reference such as{' '}
+                  <code className="font-mono">{ENV_REFERENCE_EXAMPLE}</code>, read from the server’s environment.
                 </p>
-                {headersField.state.value.map((_header, index) => (
+                {headersField.state.value.map((header, index) => (
                   <div
                     // Rows have no id of their own; the index is what the form addresses them by.
                     // biome-ignore lint/suspicious/noArrayIndexKey: the form names each row by its place.
@@ -310,13 +347,16 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
                             form={form}
                             name={`headers[${index}].value`}
                             label="Value"
-                            placeholder={`Bearer ${ENV_REFERENCE_EXAMPLE}`}
+                            type={header.secret ? 'password' : 'text'}
+                            autoComplete="off"
+                            placeholder={secretPlaceholder(header)}
                             autoCapitalize="none"
                             spellCheck={false}
                           />
                         </>
                       }
                     />
+                    <CheckboxField form={form} name={`headers[${index}].secret`} label="Secret" className="pb-2" />
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -332,7 +372,7 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
                     size="sm"
                     iconSlot={<Plus />}
                     content="Add header"
-                    onClick={() => headersField.pushValue({ name: '', value: '' })}
+                    onClick={() => headersField.pushValue(blankHeader())}
                   />
                 </div>
               </fieldset>

@@ -172,7 +172,7 @@ function upstreamSource(
   wiring: EffectiveWiring | undefined,
 ): Source {
   const secrets = createSecretResolver(deps.env ?? process.env, UPSTREAM_DEFAULTS.secretEnvPrefix);
-  const headers = Object.fromEntries(upstream.headers.map((header) => [header.name, secrets.resolve(header.value)]));
+  const headers = Object.fromEntries(upstream.headers.map((header) => [header.name, secrets.resolveHeader(header)]));
   // An OpenAPI upstream is loaded from its document again: the cached schema has lost the directives that say which
   // REST call each field makes.
   if (upstream.kind === UpstreamKind.OpenAPI) {

@@ -1,17 +1,23 @@
-// Drives /mcp through a real Express app and the SDK's own client, the way Claude Code reaches it.
+// Drives /mcp through a real Express app and the SDK's own client on both eras, the way Claude Code reaches it.
 
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { DiscoveryMethod, discoverServer } from '@cubicecho/mcp-discovery';
+import { BOTH_ERAS, type connectLatest } from '@cubicecho/mcp-host/testing';
 import { HTTP_DEFAULTS } from '@cubicecho/server-kit/http';
 import { checkMcpBudget } from '@cubicecho/server-kit/testing';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMcpHandler } from '../../server/mcp/endpoint.ts';
 import { BROKEN_MARKER, createFakeServices, FAKE_ERROR, FAKE_GRAPH, FAKE_UPSTREAM } from './fake-services.ts';
 
 const KEY = 'test-key';
+
+/** A connected test client. */
+type Client = Awaited<ReturnType<typeof connectLatest>>;
+
+/** Connects a client on one era. */
+type Connect = (typeof BOTH_ERAS)[number][1];
 
 interface Running {
   server: Server;
@@ -40,16 +46,33 @@ async function start(key: string): Promise<Running & { calls: ReturnType<typeof 
 }
 
 /**
- * Connects the SDK client with some headers.
+ * Connects the SDK client over the real port, on one era, with some headers.
  *
+ * @param connectEra - The era's connect.
  * @param url - The endpoint.
  * @param headers - Sent on every request.
  * @returns The connected client.
  */
-async function connect(url: string, headers: Record<string, string>): Promise<Client> {
-  const client = new Client({ name: 'test', version: '1.0.0' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } }));
-  return client;
+function connectOver(connectEra: Connect, url: string, headers: Record<string, string>): Promise<Client> {
+  return connectEra({ fetch: (request) => fetch(request) }, { url, headers });
+}
+
+/**
+ * Connects on one era and lists the tools. A modern client's connect only asks `server/discover`, which needs no
+ * key, so a refusal shows on the first call after it.
+ *
+ * @param connectEra - The era's connect.
+ * @param url - The endpoint.
+ * @param headers - Sent on every request.
+ * @returns The tools' names.
+ */
+async function listToolsWith(connectEra: Connect, url: string, headers: Record<string, string>): Promise<string[]> {
+  const client = await connectOver(connectEra, url, headers);
+  try {
+    return (await client.listTools()).tools.map((tool) => tool.name);
+  } finally {
+    await client.close();
+  }
 }
 
 /**
@@ -63,9 +86,10 @@ function textOf(result: Awaited<ReturnType<Client['callTool']>>): string {
   return content[0]?.text ?? '';
 }
 
-describe('/mcp', () => {
+describe.each(BOTH_ERAS)('/mcp, %s era', (_era, connectEra) => {
   let running: Awaited<ReturnType<typeof start>>;
   let client: Client;
+  const connect = (url: string, headers: Record<string, string>) => connectOver(connectEra, url, headers);
 
   beforeAll(async () => {
     running = await start(KEY);
@@ -89,7 +113,7 @@ describe('/mcp', () => {
   });
 
   it('refuses a wrong key', async () => {
-    await expect(connect(running.url, { 'x-api-key': 'nope' })).rejects.toThrow();
+    await expect(listToolsWith(connectEra, running.url, { 'x-api-key': 'nope' })).rejects.toThrow();
     const response = await fetch(running.url, { method: 'POST', headers: { 'x-api-key': 'nope' }, body: '{}' });
     expect(response.status).toBe(401);
   });
@@ -362,6 +386,32 @@ describe('/mcp', () => {
   });
 });
 
+describe('/mcp without a key', () => {
+  let running: Awaited<ReturnType<typeof start>>;
+
+  beforeAll(async () => {
+    running = await start(KEY);
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => running.server.close(resolve));
+  });
+
+  it('answers server/discover, saying what it is and nothing private', async () => {
+    const found = await discoverServer(running.url);
+    expect(found.method).toBe(DiscoveryMethod.Discover);
+    expect(found.serverInfo).toMatchObject({ name: 'symphony', version: '9.9.9' });
+    expect(found.instructions).toContain('get_module_contract');
+    expect(JSON.stringify(found)).not.toContain(KEY);
+  });
+
+  it('still refuses every other call', async () => {
+    for (const [, connectEra] of BOTH_ERAS) {
+      await expect(listToolsWith(connectEra, running.url, {})).rejects.toThrow();
+    }
+  });
+});
+
 describe('/mcp with no key set', () => {
   let running: Awaited<ReturnType<typeof start>>;
 
@@ -377,6 +427,8 @@ describe('/mcp with no key set', () => {
     const response = await fetch(running.url, { method: 'POST', headers: { 'x-api-key': '' }, body: '{}' });
     expect(response.status).toBe(401);
     expect((await response.json()).error).toContain('SYMPHONY_MCP_KEY');
-    await expect(connect(running.url, { 'x-api-key': 'anything' })).rejects.toThrow();
+    for (const [, connectEra] of BOTH_ERAS) {
+      await expect(listToolsWith(connectEra, running.url, { 'x-api-key': 'anything' })).rejects.toThrow();
+    }
   });
 });

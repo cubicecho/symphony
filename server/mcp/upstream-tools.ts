@@ -1,7 +1,7 @@
 // The tools that read an upstream (what there is, its schema, and real data from it) and refresh its schema.
 
+import type { McpServer } from '@cubicecho/mcp-host';
 import { badInput } from '@cubicecho/server-kit/graphql';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { MCP_ANSWER_DEFAULTS } from '../core/defaults.ts';
 import type { Services, Upstream } from '../core/services.ts';
@@ -87,14 +87,14 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
       title: 'Get an upstream schema',
       description:
         "Returns an upstream's cached GraphQL schema as SDL. Without `type`, the whole schema (large APIs get cut: then ask per type or use `search_schema`). With `type`, that type and the types its fields and arguments reference directly; `Query` and `Mutation` give the entry points.",
-      inputSchema: {
+      inputSchema: z.object({
         upstream: upstreamArg,
         type: z
           .string()
           .min(1)
           .optional()
           .describe('One type name, such as `Query`, `Mutation` or `Order`. Left out for the whole schema.'),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('get_schema', async ({ upstream, type }) => {
@@ -114,10 +114,10 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
     {
       title: 'Search an upstream schema',
       description: `Finds types, fields, arguments and enum values whose name or description contains a text (any case), one line each, like \`Query.orders(first: Int, status: OrderStatus): [Order!]!  — Newest first.\`. At most ${MCP_ANSWER_DEFAULTS.maxSearchResults} lines; \`get_schema\` with a \`type\` gives the full definition.`,
-      inputSchema: {
+      inputSchema: z.object({
         upstream: upstreamArg,
         text: z.string().min(1).describe('A word or part of one: `order`, `status`, `createdAt`.'),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('search_schema', async ({ upstream, text }) => {
@@ -141,7 +141,7 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
       title: 'Run a GraphQL operation',
       description:
         "Runs one GraphQL document against an upstream through Symphony (with its stored credentials) and returns the JSON response, `errors` included. Use it to try a query and see real data before writing a module. It refuses subscriptions: run a query that returns the same events so far instead. A mutation changes the upstream's real data: run one only when the person asked for it.",
-      inputSchema: {
+      inputSchema: z.object({
         upstream: upstreamArg,
         query: z.string().min(1).describe('The GraphQL document.'),
         variables: z
@@ -149,7 +149,7 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
           .optional()
           .describe("The operation's variables, as a JSON object."),
         operation_name: z.string().optional().describe('Which operation to run, when the document holds several.'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
     guard('run_query', async ({ upstream, query, variables, operation_name }) => {
@@ -170,7 +170,7 @@ export function registerUpstreamTools(server: McpServer, services: Services): vo
       title: 'Refresh an upstream schema',
       description:
         "Introspects an upstream again and caches the schema it answers, so `get_schema`, `search_schema`, `check_module` and the graphs that hold it see its current types. Use it when the API has changed since `fetchedAt` (`list_upstreams`), or when it has no cached schema yet. Returns its type count, when it was fetched, and whether the schema changed. A graph or `unified` can't be refreshed: refresh the upstreams in it, and it follows.",
-      inputSchema: { upstream: upstreamArg },
+      inputSchema: z.object({ upstream: upstreamArg }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     guard('refresh_schema', async ({ upstream }) => {

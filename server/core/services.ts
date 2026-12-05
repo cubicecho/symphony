@@ -51,6 +51,18 @@ export interface Upstream {
   discoveredKey?: string | null;
 }
 
+/** One header as a person or agent gives it. */
+export interface HeaderInput {
+  name: string;
+  /**
+   * The value. For a secret header, the secret itself, which is sealed before it is stored; left out, null or empty, an
+   * update keeps the secret already stored under that name.
+   */
+  value?: string | null;
+  /** Seal the value at rest and never serve it. Needs `SYMPHONY_SECRET_KEY` on the server. */
+  secret?: boolean;
+}
+
 /** What adding or changing an upstream takes. */
 export interface UpstreamInput {
   name: string;
@@ -59,7 +71,7 @@ export interface UpstreamInput {
   url: string;
   /** Required for an OpenAPI upstream; must be left out or null for a GraphQL one. */
   specUrl?: string | null;
-  headers: StoredHeader[];
+  headers: HeaderInput[];
   /** The LAN discovery key it comes from. Left out, an update keeps the stored one, unless it changes the URL. */
   discoveredKey?: string | null;
 }
@@ -676,7 +688,7 @@ export interface DiscoveredUpstream {
 export interface AddDiscoveredUpstreamInput {
   key: string;
   name: string;
-  headers: StoredHeader[];
+  headers: HeaderInput[];
 }
 
 /** GraphQL APIs found on the LAN over mDNS, and adding them as upstreams. */

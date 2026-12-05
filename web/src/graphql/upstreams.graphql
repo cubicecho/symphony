@@ -10,6 +10,8 @@ fragment UpstreamFields on Upstream {
   headers {
     name
     value
+    secret
+    valueSet
   }
   schema {
     typeCount

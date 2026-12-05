@@ -20,6 +20,7 @@ import {
   type Upstream,
   UpstreamKind,
 } from '../core/services.ts';
+import type { StoredHeader } from '../db/schema.ts';
 import { conceptWarnings } from '../gateway/field-conflicts.ts';
 import { graphEndpoint, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';
 import type { EffectiveWiring, SourceWiring } from '../gateway/wiring.ts';
@@ -261,6 +262,11 @@ export function buildSchema(): GraphQLSchema {
           Object.entries(wiring.origins).map(([entry, origin]) => ({ entry, origin })),
       },
       WiringOrigin: { GENERATED: 'generated', OVERRIDE: 'override' },
+      Header: {
+        value: (header: StoredHeader) => (header.secret === true ? '' : header.value),
+        secret: (header: StoredHeader) => header.secret === true,
+        valueSet: (header: StoredHeader) => header.value !== '',
+      },
       UpstreamKind: { GRAPHQL: UpstreamKind.GraphQL, OPENAPI: UpstreamKind.OpenAPI },
       UnifiedState: { STARTING: UnifiedState.Starting, READY: UnifiedState.Ready, FAILED: UnifiedState.Failed },
       UnifiedProblemKind: {

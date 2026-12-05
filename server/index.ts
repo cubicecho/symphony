@@ -1,6 +1,5 @@
 // Boot only. Preflight is the first import: it exits with a sentence when the configuration is unusable.
 import './core/preflight.ts';
-import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
 import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
 import { stopOnSignals } from '@cubicecho/server-kit/http';
@@ -15,7 +14,9 @@ import {
   version,
 } from './core/config.ts';
 import { openDatabase } from './db/client.ts';
+import { mcpAnnouncement } from './discovery/endpoints.ts';
 import { createApp, WEB_DIST } from './http/app.ts';
+import { MIN_SECRET_KEY_CHARS, SECRET_KEY_ENV, secretBoxOf } from './upstreams/secret-box.ts';
 
 const opened = openDatabase(databaseUrl(), isProduction());
 // Before migrating, so a server that is too old is refused with nothing changed.
@@ -35,15 +36,15 @@ try {
 await opened.migrate();
 
 const key = mcpKey();
-const { app, gateways, streams, lanUpstreams } = createApp({
+const { app, gateways, streams, lanUpstreams, mcp } = createApp({
   db: opened.db,
   mcpKey: key,
   dist: WEB_DIST,
 });
-// Off unless LAN_ADVERTISE=true. The catalog and the card are served either way.
+// Off unless LAN_ADVERTISE=true. A client that finds /mcp asks it what it is with server/discover.
 const advertiser = createAdvertiser({
   isWanted: lanAdvertise,
-  options: () => ({ name: `Symphony on ${hostname()}`, port: port() }),
+  endpoints: () => [mcpAnnouncement({ port: port() })],
   log: (message) => console.log(`[discovery] ${message}`),
 });
 const server = app.listen(port(), host(), () => {
@@ -51,7 +52,12 @@ const server = app.listen(port(), host(), () => {
   if (key === '') {
     console.warn('[mcp] SYMPHONY_MCP_KEY is not set, so /mcp refuses every call. Set it in .env to let agents in.');
   }
-  // After listen, so a router that finds the announcement can already read the catalog.
+  if (secretBoxOf(process.env) === null) {
+    console.warn(
+      `[upstreams] ${SECRET_KEY_ENV} is unset (or under ${MIN_SECRET_KEY_CHARS} characters), so no secret header can be stored or sent.`,
+    );
+  }
+  // After listen, so a router that finds the announcement can already reach /mcp.
   void advertiser.sync();
   // Off unless LAN_DISCOVER=true. It shares the mDNS socket with the announcement above.
   void lanUpstreams.start();
@@ -67,6 +73,7 @@ stopOnSignals(server, {
   },
   cutOff: () => streams.closeAll(),
   after: async () => {
+    await mcp.close();
     await gateways.dispose();
     await opened.close();
   },

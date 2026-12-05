@@ -1,5 +1,5 @@
 // The tools that draft concepts from the upstreams and submit them as proposals. Accepting one is a person's step.
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@cubicecho/mcp-host';
 import { z } from 'zod';
 import { type ConceptProposalRecord, ProposalSource, type Services } from '../core/services.ts';
 import { jsonResult } from './answers.ts';
@@ -46,13 +46,13 @@ export function registerProposalTools(server: McpServer, services: Services): vo
       title: 'Propose concepts',
       description:
         "Drafts concepts from the upstreams' cached schemas: object types in two or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by id. Each draft has its definition (a member document that could not be written with confidence is left out), plain-language `reasons` with a confidence, and the concept validator's `problems`. `notReady` lists candidates that lack an id or a lookup. Nothing is stored: refine a draft and `submit_concept` it. A concept's members must all be in one graph (`list_graphs`).",
-      inputSchema: {
+      inputSchema: z.object({
         upstreams: z
           .array(z.string().min(1))
           .optional()
           .describe('Only these upstreams, by name. Left out for every upstream with a cached schema.'),
         graph: graphArg.optional().describe("Only this graph's upstreams. Left out for every upstream."),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     guard('propose_concepts', async ({ upstreams, graph }) =>
@@ -72,7 +72,7 @@ export function registerProposalTools(server: McpServer, services: Services): vo
       title: 'Submit a concept proposal',
       description:
         "Checks a concept definition against its members' cached schemas and stores it as a pending proposal, problems and all, so pass the returned `id` on every resubmit to revise the same proposal. When `ok` is true a person can accept it in Symphony, which saves it as a concept; agents can't accept.",
-      inputSchema: {
+      inputSchema: z.object({
         definition: z
           .record(z.string(), z.unknown())
           .describe(
@@ -93,7 +93,7 @@ export function registerProposalTools(server: McpServer, services: Services): vo
           .enum(AGENT_SOURCES)
           .optional()
           .describe('`generated` when it is a `propose_concepts` draft submitted unchanged; `agent` otherwise.'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     guard('submit_concept', async ({ definition, graph, id, note, source }) => {
