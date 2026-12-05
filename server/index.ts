@@ -1,7 +1,7 @@
 // Boot only. Preflight is the first import: it exits with a sentence when the configuration is unusable.
 import './core/preflight.ts';
-import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
 import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
+import { createLanAdvertiser } from '@cubicecho/server-kit/discovery';
 import { stopOnSignals } from '@cubicecho/server-kit/http';
 import {
   databaseUrl,
@@ -14,7 +14,7 @@ import {
   version,
 } from './core/config.ts';
 import { openDatabase } from './db/client.ts';
-import { mcpAnnouncement } from './discovery/endpoints.ts';
+import { lanAnnouncement } from './discovery/endpoints.ts';
 import { createApp, WEB_DIST } from './http/app.ts';
 import { MIN_SECRET_KEY_CHARS, SECRET_KEY_ENV, secretBoxOf } from './upstreams/secret-box.ts';
 
@@ -41,10 +41,11 @@ const { app, gateways, streams, lanUpstreams, mcp } = createApp({
   mcpKey: key,
   dist: WEB_DIST,
 });
-// Off unless LAN_ADVERTISE=true. A client that finds /mcp asks it what it is with server/discover.
-const advertiser = createAdvertiser({
+// Off unless LAN_ADVERTISE=true. Announces /graphql and /mcp; a client that finds /mcp asks it what it is with
+// server/discover.
+const advertiser = createLanAdvertiser({
   isWanted: lanAdvertise,
-  endpoints: () => [mcpAnnouncement({ port: port() })],
+  options: () => lanAnnouncement({ port: port() }),
   log: (message) => console.log(`[discovery] ${message}`),
 });
 const server = app.listen(port(), host(), () => {
@@ -57,7 +58,7 @@ const server = app.listen(port(), host(), () => {
       `[upstreams] ${SECRET_KEY_ENV} is unset (or under ${MIN_SECRET_KEY_CHARS} characters), so no secret header can be stored or sent.`,
     );
   }
-  // After listen, so a router that finds the announcement can already reach /mcp.
+  // After listen, so a client that finds the announcement can already reach the server.
   void advertiser.sync();
   // Off unless LAN_DISCOVER=true. It shares the mDNS socket with the announcement above.
   void lanUpstreams.start();
