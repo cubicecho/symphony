@@ -21,7 +21,7 @@ import {
 const WEB_PROTOCOLS = ['http:', 'https:'];
 /** A header value that names a server environment variable instead of holding the secret. */
 // biome-ignore lint/suspicious/noTemplateCurlyInString: the server's reference syntax, shown as typed.
-const ENV_REFERENCE_EXAMPLE = '${env:SYMPHONY_SHOP_TOKEN}';
+const ENV_REFERENCE_EXAMPLE = '${env:SYMPHONY_UPSTREAM_SHOP_TOKEN}';
 /** The longest upstream name the server takes. */
 const MAX_NAME_CHARS = 60;
 /** The kind an upstream is unless it says otherwise. */
@@ -85,12 +85,45 @@ function checkUrl(value: string, example: string): string | undefined {
 }
 
 /**
+ * The origin (scheme, host and port) of a URL as typed.
+ *
+ * @param value - What was typed.
+ * @returns The origin, or null when it is not a URL yet.
+ */
+function originOf(value: string): string | null {
+  try {
+    return new URL(value.trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether an edit sends the upstream's headers to a server it did not send them to, where the server won't send a
+ * saved secret: each must be typed again.
+ *
+ * @param upstream - The upstream as saved.
+ * @param url - Its URL as typed.
+ * @param specUrl - Its OpenAPI document's URL as typed, or null for a GraphQL upstream.
+ * @returns True when the URL or the document's URL names another origin.
+ */
+function hasMovedServer(upstream: Upstream, url: string, specUrl: string | null): boolean {
+  const before = [upstream.url, upstream.specUrl ?? upstream.url].map(originOf);
+  const after = [url, specUrl ?? url].map(originOf);
+  return after.some((origin) => origin !== null && before.includes(origin) === false);
+}
+
+/**
  * What a header's value box says while it is empty.
  *
  * @param header - The row.
+ * @param hasMoved - Whether the upstream now points at another server, so a saved secret must be typed again.
  * @returns A hint for a secret, stored or not, and an example otherwise.
  */
-function secretPlaceholder(header: HeaderDraft): string {
+function secretPlaceholder(header: HeaderDraft, hasMoved: boolean): string {
+  if (header.stored && hasMoved) {
+    return 'Type it again: the address is on another server.';
+  }
   if (header.stored) {
     return 'Saved. Type a new value to replace it.';
   }
@@ -254,6 +287,11 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
 
   const kind = useStore(form.store, (state) => state.values.kind);
   const kindText = KIND_TEXT[kind];
+  const url = useStore(form.store, (state) => state.values.url);
+  const specUrl = useStore(form.store, (state) => state.values.specUrl);
+  const hasStoredSecret = useStore(form.store, (state) => state.values.headers.some((header) => header.stored));
+  const hasMoved = isEdit && hasMovedServer(upstream, url, kind === OPENAPI_KIND ? specUrl : null);
+  const isSecretToRetype = hasMoved && hasStoredSecret;
 
   return (
     <DialogLayout
@@ -324,6 +362,13 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
                   again. A value may also be a reference such as{' '}
                   <code className="font-mono">{ENV_REFERENCE_EXAMPLE}</code>, read from the server’s environment.
                 </p>
+                {isSecretToRetype ? (
+                  <Alert
+                    variant="warning"
+                    title="Type the saved secrets again"
+                    description="The new address is on another server. Saved secrets are only sent to the server they were saved for, so this upstream can't be saved until each one is typed again."
+                  />
+                ) : null}
                 {headersField.state.value.map((header, index) => (
                   <div
                     // Rows have no id of their own; the index is what the form addresses them by.
@@ -349,7 +394,7 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
                             label="Value"
                             type={header.secret ? 'password' : 'text'}
                             autoComplete="off"
-                            placeholder={secretPlaceholder(header)}
+                            placeholder={secretPlaceholder(header, hasMoved)}
                             autoCapitalize="none"
                             spellCheck={false}
                           />

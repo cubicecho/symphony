@@ -23,6 +23,7 @@ import {
   type UpstreamStream,
 } from '../core/services.ts';
 import { HttpStatus } from '../core/wire.ts';
+import { withSameOriginRedirects } from '../upstreams/redirects.ts';
 import { EVENT_STREAM } from '../upstreams/sse.ts';
 import { describeIntrospection, errorBody, followResults } from '../upstreams/upstream-service.ts';
 import type { Assembly } from './assembly.ts';
@@ -139,7 +140,8 @@ function subgraphNameOf(name: string, taken: Set<string>): string {
  */
 export function createServedGraph(deps: ServedGraphDeps, overrides: Partial<GatewaySettings> = {}): ServedGraph {
   const settings = { ...GATEWAY_DEFAULTS, ...overrides };
-  const fetchFn = deps.fetch ?? globalThis.fetch;
+  // Each source's headers ride on its requests, so a redirect may not take them to another origin.
+  const fetchFn = withSameOriginRedirects(deps.fetch ?? globalThis.fetch);
   const { label, graphqlEndpoint } = deps;
 
   let gateway: UnifiedGateway | null = null;

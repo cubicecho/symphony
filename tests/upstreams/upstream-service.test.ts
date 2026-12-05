@@ -14,19 +14,19 @@ beforeAll(async () => {
   service = createUpstreamService({
     db: opened.db,
     fetch: fixtureFetch({ token: TOKEN }),
-    env: { SYMPHONY_SHOP_TOKEN: TOKEN, OTHER_SECRET: 'nope' },
+    env: { SYMPHONY_UPSTREAM_SHOP_TOKEN: TOKEN, OTHER_SECRET: 'nope' },
   });
 });
 afterAll(() => opened.close());
 
-const shopHeaders = [{ name: 'authorization', value: 'Bearer ${env:SYMPHONY_SHOP_TOKEN}' }];
+const shopHeaders = [{ name: 'authorization', value: 'Bearer ${env:SYMPHONY_UPSTREAM_SHOP_TOKEN}' }];
 
 describe('upstreams', () => {
   it('introspects on add and caches the schema', async () => {
     const upstream = await service.add({ name: 'shop', url: FIXTURE_URL, headers: shopHeaders });
     expect(upstream.schema?.sdl).toContain('type Order');
     expect(upstream.schema?.typeCount).toBeGreaterThan(3);
-    expect(upstream.headers[0]?.value).toBe('Bearer ${env:SYMPHONY_SHOP_TOKEN}');
+    expect(upstream.headers[0]?.value).toBe('Bearer ${env:SYMPHONY_UPSTREAM_SHOP_TOKEN}');
     const again = await service.find('shop');
     expect(again?.schema?.hash).toBe(upstream.schema?.hash);
   });
@@ -60,13 +60,13 @@ describe('upstreams', () => {
   });
 
   it('refuses a secret outside the prefix, naming it but not its value', async () => {
-    const upstream = await service.add({
+    const adding = service.add({
       name: 'sneaky',
       url: FIXTURE_URL,
       headers: [{ name: 'x-leak', value: '${env:OTHER_SECRET}' }],
     });
-    expect(upstream.schema).toBeNull();
-    await expect(service.refresh('sneaky')).rejects.toThrow(/OTHER_SECRET must be named SYMPHONY_/);
+    await expect(adding).rejects.toThrow(/OTHER_SECRET must be named SYMPHONY_UPSTREAM_…/);
+    await expect(adding).rejects.not.toThrow(/nope/);
   });
 
   it('deletes an upstream', async () => {

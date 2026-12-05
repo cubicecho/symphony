@@ -3,6 +3,10 @@ import { HttpStatus as KitHttpStatus } from '@cubicecho/server-kit/http';
 /** HTTP status codes this server sends or checks: the kit's, and what it does not list. */
 export const HttpStatus = {
   ...KitHttpStatus,
+  MovedPermanently: 301,
+  SeeOther: 303,
+  TemporaryRedirect: 307,
+  PermanentRedirect: 308,
   Unauthorized: 401,
   TooManyRequests: 429,
   BadGateway: 502,

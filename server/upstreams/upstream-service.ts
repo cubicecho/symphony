@@ -40,8 +40,9 @@ import { modules, moduleUpstreams, type StoredHeader, upstreamSchemas, upstreams
 import type { OpenAPISource } from '../gateway/sources.ts';
 import { CONCEPT_SOURCE_NAME } from '../gateway/wiring.ts';
 import { assertOpenAPIDocument, createOpenAPIExecutors, introspectOpenAPI } from './openapi.ts';
+import { withSameOriginRedirects } from './redirects.ts';
 import { SECRET_KEY_ENV, type SecretBox, secretBoxOf } from './secret-box.ts';
-import { createSecretResolver, type SecretResolver } from './secrets.ts';
+import { createSecretResolver, firstReferenceProblem, type SecretResolver } from './secrets.ts';
 import { EVENT_STREAM, readServerSentEvents, SseEvent } from './sse.ts';
 
 /** A header name as HTTP allows it. */
@@ -58,7 +59,7 @@ const UNIQUE_VIOLATION = '23505';
 /** What the service talks to. Tests pass PGlite and the fixture's fetch. */
 export interface UpstreamServiceDeps {
   db: Database;
-  /** How requests leave. Default: the global fetch. */
+  /** How requests leave. Default: the global fetch. Either way, only redirects within an origin are followed. */
   fetch?: typeof fetch;
   /** Where `${env:…}` references are read. Default: `process.env`. */
   env?: Readonly<Record<string, string | undefined>>;
@@ -122,7 +123,39 @@ function cleanSpecUrl(kind: UpstreamKind, specUrl: string | null): string | null
 /** What an upstream already holds, which an update keeps where the input leaves it out. */
 interface StoredParts {
   kind: UpstreamKind;
+  url: string;
+  specUrl: string | null;
   headers: StoredHeader[];
+}
+
+/**
+ * Lists the origins (scheme, host and port) an upstream sends its headers to: its URL's and its OpenAPI document's.
+ * A secret is kept for these origins only. Its path may change freely: whoever runs an origin already receives the
+ * secret at any of its paths.
+ *
+ * @param url - The upstream's URL, normalised.
+ * @param specUrl - Its OpenAPI document's URL, normalised, or null.
+ * @returns The origins, without repeats.
+ */
+function destinationsOf(url: string, specUrl: string | null): string[] {
+  const urls = specUrl === null ? [url] : [url, specUrl];
+  return [...new Set(urls.map((one) => new URL(one).origin))];
+}
+
+/**
+ * Says where an update sends headers that the stored upstream did not, which a stored secret must not follow.
+ *
+ * @param stored - The upstream as it is now; null when adding.
+ * @param url - The new URL, normalised.
+ * @param specUrl - The new OpenAPI document URL, normalised, or null.
+ * @returns The new origins, or an empty list when every one was a destination already.
+ */
+function newDestinationsOf(stored: StoredParts | null, url: string, specUrl: string | null): string[] {
+  if (stored === null) {
+    return [];
+  }
+  const before = destinationsOf(stored.url, stored.specUrl);
+  return destinationsOf(url, specUrl).filter((origin) => before.includes(origin) === false);
 }
 
 /** An upstream's input once it is checked: its kind and spec URL set, and its headers as they are stored. */
@@ -138,18 +171,36 @@ type CleanInput = Omit<UpstreamInput, 'headers'> & {
  * @param header - The header, its name trimmed.
  * @param stored - The headers stored before, whose secret a blank value keeps.
  * @param box - Seals secrets; null when `SYMPHONY_SECRET_KEY` is not set.
+ * @param envPrefix - What a `${env:…}` reference's variable must start with.
+ * @param movedTo - Origins the update sends headers to that the upstream did not, where no stored secret may go.
  * @returns The header to store.
- * @throws BAD_USER_INPUT when a secret has no value to seal or keep, or nothing to seal it with.
+ * @throws BAD_USER_INPUT when a secret has no value to seal or keep, or nothing to seal it with, or a stored secret
+ * would follow the upstream to another origin, or a reference names a variable no header may read.
  */
-function storedHeaderOf(header: HeaderInput, stored: readonly StoredHeader[], box: SecretBox | null): StoredHeader {
+function storedHeaderOf(
+  header: HeaderInput,
+  stored: readonly StoredHeader[],
+  box: SecretBox | null,
+  envPrefix: string,
+  movedTo: readonly string[],
+): StoredHeader {
   const value = header.value ?? '';
   if (header.secret !== true) {
+    const problem = firstReferenceProblem(value, envPrefix);
+    if (problem !== null) {
+      throw badInput(problem);
+    }
     return { name: header.name, value };
   }
   const kept = stored.find((one) => one.secret === true && one.name === header.name);
   // A blank value keeps the stored secret; so does the sealed value itself, which is what an update that passes the
   // stored headers back (a LAN upstream following its API) sends.
   const isKept = kept !== undefined && (value === '' || value === kept.value);
+  if (isKept && movedTo.length > 0) {
+    throw badInput(
+      `The secret header ${header.name} was saved for the upstream's old address. Its new address sends headers to ${movedTo.join(' and ')}, another server, so the saved secret is not sent there: type it again to send it to the new address.`,
+    );
+  }
   if (isKept) {
     return kept;
   }
@@ -170,10 +221,16 @@ function storedHeaderOf(header: HeaderInput, stored: readonly StoredHeader[], bo
  * @param input - Name, kind, URLs and headers.
  * @param stored - What the upstream holds now, for an update; null when adding.
  * @param box - Seals secret headers; null when `SYMPHONY_SECRET_KEY` is not set.
+ * @param envPrefix - What a `${env:…}` reference's variable must start with.
  * @returns The same, trimmed, with its kind and spec URL set and its secrets sealed.
  * @throws BAD_USER_INPUT naming the first problem.
  */
-function cleanInput(input: UpstreamInput, stored: StoredParts | null, box: SecretBox | null): CleanInput {
+function cleanInput(
+  input: UpstreamInput,
+  stored: StoredParts | null,
+  box: SecretBox | null,
+  envPrefix: string,
+): CleanInput {
   const name = input.name.trim();
   const isNameValid = NAME_PATTERN.test(name) && name.length <= MAX_NAME_CHARS;
   if (isNameValid === false) {
@@ -198,7 +255,8 @@ function cleanInput(input: UpstreamInput, stored: StoredParts | null, box: Secre
   if (badHeader !== undefined) {
     throw badInput(`"${badHeader.name}" is not a valid header name.`);
   }
-  const headers = named.map((header) => storedHeaderOf(header, stored?.headers ?? [], box));
+  const movedTo = newDestinationsOf(stored, url, specUrl);
+  const headers = named.map((header) => storedHeaderOf(header, stored?.headers ?? [], box, envPrefix, movedTo));
   const clean: CleanInput = { name, kind, url, specUrl, headers };
   // Left out, an update keeps the stored key; only a caller that names it changes it.
   if (input.discoveredKey !== undefined) {
@@ -439,7 +497,7 @@ export function createUpstreamService(
 ): UpstreamService {
   const settings = { ...UPSTREAM_DEFAULTS, ...overrides };
   const { db } = deps;
-  const send = deps.fetch ?? globalThis.fetch;
+  const send = withSameOriginRedirects(deps.fetch ?? globalThis.fetch, settings.maxRedirects);
   const env = deps.env ?? process.env;
   const openAPI = createOpenAPIExecutors(send);
   /**
@@ -730,7 +788,7 @@ export function createUpstreamService(
     },
 
     add: async (input) => {
-      const clean = cleanInput(input, null, secretBoxOf(env));
+      const clean = cleanInput(input, null, secretBoxOf(env), settings.secretEnvPrefix);
       let row: UpstreamRow | undefined;
       try {
         [row] = await db.insert(upstreams).values(clean).returning();
@@ -755,7 +813,7 @@ export function createUpstreamService(
 
     update: async (id, input) => {
       const existing = await requireRow(id);
-      const clean = cleanInput(input, existing, secretBoxOf(env));
+      const clean = cleanInput(input, existing, secretBoxOf(env), settings.secretEnvPrefix);
       // A linked upstream follows its API around the network; a URL typed by hand ends that, or the next sighting
       // would put the old one back.
       const isMovedByHand = clean.discoveredKey === undefined && clean.url !== existing.url;
