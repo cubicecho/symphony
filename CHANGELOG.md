@@ -1,3 +1,20 @@
+# [5.0.0](https://github.com/cubicecho/symphony/compare/v4.0.0...v5.0.0) (2026-12-05)
+
+* fix!: let header references read only SYMPHONY_UPSTREAM_ variables ([9f0b5a4](https://github.com/cubicecho/symphony/commit/9f0b5a4a032f1a96d0415189c1c079466afec31e))
+
+### Bug Fixes
+
+* keep stored secret headers with the server they were saved for ([0e91430](https://github.com/cubicecho/symphony/commit/0e914306acaae8377eef3939298ab2df8871f734))
+
+### BREAKING CHANGES
+
+* a header reference to any other SYMPHONY_... variable no
+  longer resolves; requests to that upstream fail and saving it is
+  refused. Rename the variable in .env with SYMPHONY_UPSTREAM_ in place of
+  SYMPHONY_ (SYMPHONY_SHOP_TOKEN -> SYMPHONY_UPSTREAM_SHOP_TOKEN) and
+  change the header to ${env:SYMPHONY_UPSTREAM_SHOP_TOKEN}. Headers marked
+  Secret are not affected.
+
 # [4.0.0](https://github.com/cubicecho/symphony/compare/v3.5.0...v4.0.0) (2026-12-05)
 
 * feat!: move to server-kit 0.20 and announce /mcp for server/discover ([ad8e637](https://github.com/cubicecho/symphony/commit/ad8e637c5fa434d5658110c67fa351934eedd589))
