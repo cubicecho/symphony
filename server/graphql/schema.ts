@@ -13,6 +13,7 @@ import {
   ModuleStatus,
   type Page,
   type PageItem,
+  PageLayout,
   type Services,
   UnifiedProblemKind,
   UnifiedState,
@@ -231,9 +232,17 @@ export function buildSchema(): GraphQLSchema {
           },
           deleteModule: (_: unknown, args: { id: string }, ctx: Context) => ctx.modules.remove(args.id),
           addPage: (_: unknown, args: { input: { title: string } }, ctx: Context) => ctx.pages.add(args.input.title),
-          savePage: (_: unknown, args: { input: { slug?: string | null; title: string } }, ctx: Context) => {
-            const { slug, title } = args.input;
-            return ctx.pages.save(slug == null ? { title } : { slug, title });
+          savePage: (
+            _: unknown,
+            args: { input: { slug?: string | null; title: string; layout?: PageLayout | null } },
+            ctx: Context,
+          ) => {
+            const { slug, title, layout } = args.input;
+            return ctx.pages.save({
+              title,
+              ...(slug == null ? {} : { slug }),
+              ...(layout == null ? {} : { layout }),
+            });
           },
           deletePage: (_: unknown, args: { slug: string }, ctx: Context) => ctx.pages.remove(args.slug),
           addItem: (
@@ -311,6 +320,7 @@ export function buildSchema(): GraphQLSchema {
           valueSet: (header: StoredHeader) => header.value !== '',
         },
         UpstreamKind: { GRAPHQL: UpstreamKind.GraphQL, OPENAPI: UpstreamKind.OpenAPI },
+        PageLayout: { GRID: PageLayout.Grid, TABS: PageLayout.Tabs },
         UnifiedState: { STARTING: UnifiedState.Starting, READY: UnifiedState.Ready, FAILED: UnifiedState.Failed },
         UnifiedProblemKind: {
           CONCEPT: UnifiedProblemKind.Concept,

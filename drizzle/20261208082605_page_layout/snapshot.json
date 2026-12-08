@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "b81d8e1b-e0cc-4069-972b-f87bb9fb8e13",
+  "prevIds": [
+    "935d25d0-2e0b-4817-8c86-104ec3b54937"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "pages",
+        "layout"
+      ],
+      "writes": [
+        "s|col|public.pages.layout",
+        "n|col|public.pages.layout",
+        "e|col|public.pages.layout"
+      ],
+      "reads": [
+        "n|tbl|public.pages",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "pages"
+      ],
+      "writes": [
+        "s|ck|public.pages.ck_pages_layout",
+        "n|ck|public.pages.ck_pages_layout",
+        "e|ck|public.pages.ck_pages_layout",
+        "n|con|public.pages.ck_pages_layout"
+      ],
+      "reads": [
+        "n|tbl|public.pages",
+        "n|sch|public",
+        "n|col|public.pages.layout"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pages",
+        "name": "layout",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'grid'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pages",
+        "name": "ck_pages_layout",
+        "value": "\"layout\" in ('grid', 'tabs')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

@@ -10,6 +10,7 @@ fragment ItemFields on Item {
 fragment PageFields on Page {
   slug
   title
+  layout
   items {
     ...ItemFields
   }
@@ -32,6 +33,12 @@ query Limits {
 
 mutation AddPage($input: AddPageInput!) {
   addPage(input: $input) {
+    ...PageFields
+  }
+}
+
+mutation SavePage($input: SavePageInput!) {
+  savePage(input: $input) {
     ...PageFields
   }
 }

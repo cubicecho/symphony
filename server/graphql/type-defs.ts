@@ -220,9 +220,18 @@ export const TYPE_DEFS = /* GraphQL */ `
     fullWidth: Boolean!
   }
 
+  "How a page shows its modules."
+  enum PageLayout {
+    "Side by side in a grid, each at its own width."
+    GRID
+    "One at a time, a tab each, full width, in the items' order. The open tab is in the URL."
+    TABS
+  }
+
   type Page {
     slug: String!
     title: String!
+    layout: PageLayout!
     items: [Item!]!
   }
 
@@ -234,6 +243,8 @@ export const TYPE_DEFS = /* GraphQL */ `
     "Lower-case letters and digits joined by dashes. The page with this slug is retitled, or added. Left out, a new page gets a slug made from its title."
     slug: String
     title: String!
+    "Left out, an existing page keeps its layout and a new one is GRID."
+    layout: PageLayout
   }
 
   input AddItemInput {
