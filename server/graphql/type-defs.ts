@@ -271,7 +271,7 @@ export const TYPE_DEFS = /* GraphQL */ `
     concept: String!
     "The member's upstream name; null for a problem with the concept as a whole."
     member: String
-    "Which member document: fetch, create, update or delete."
+    "Which member document: fetch, create, update, delete or list."
     operation: String
     message: String!
     line: Int

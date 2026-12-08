@@ -6,6 +6,7 @@
 // - A variable named after a shared field (`$name`) binds that field's value.
 // - A variable named after an owned field binds it from the owner's own input, and only in the owner's documents.
 // - Any other variable binds nothing: it is left out of the request, so it must be nullable or have a default.
+// - A list document binds only `$limit` (Int): how many ids the concept's list query needs from that member.
 // The documents adapt each upstream's input shape to the concept (`openAccount(input: { handle: $slug })`),
 // and aliases in the fetch selection adapt its output (`{ name: displayName }`).
 
@@ -17,6 +18,8 @@ import {
   type GraphQLSchema,
   getLocation,
   getNamedType,
+  getNullableType,
+  isListType,
   Kind,
   type Location,
   type OperationDefinitionNode,
@@ -38,7 +41,9 @@ import {
   FieldMode,
   ID_FIELD,
   ID_VARIABLE,
+  LIMIT_VARIABLE,
   memberApp,
+  type RequiredOperation,
 } from './concept.ts';
 
 /** One problem with a concept, placed in the member document it is about when it has a place. */
@@ -67,6 +72,7 @@ const EXPECTED_OPERATION: Readonly<Record<ConceptOperation, OperationTypeNode>> 
   [ConceptOperation.Create]: OperationTypeNode.MUTATION,
   [ConceptOperation.Update]: OperationTypeNode.MUTATION,
   [ConceptOperation.Delete]: OperationTypeNode.MUTATION,
+  [ConceptOperation.List]: OperationTypeNode.QUERY,
 });
 
 /** The operations that write every shared field, since shared fields go to every member. */
@@ -199,6 +205,9 @@ function bindingProblems(
   operation: ConceptOperation,
   parsed: MemberDocument,
 ): DocumentProblem[] {
+  if (operation === ConceptOperation.List) {
+    return listBindingProblems(parsed);
+  }
   const problems: DocumentProblem[] = [];
   const definitions = parsed.operation.variableDefinitions ?? [];
   const bound = new Set<string>();
@@ -243,6 +252,64 @@ function bindingProblems(
       const message = `A ${operation} document binds every shared field, since each member stores it; $${field.name} is missing.`;
       problems.push({ message, ...operationPlace });
     }
+  }
+  return problems;
+}
+
+/**
+ * Checks the variables of a list document: `$limit` is an Int, and any other variable binds nothing.
+ *
+ * @param parsed - The list document.
+ * @returns The binding problems.
+ */
+function listBindingProblems(parsed: MemberDocument): DocumentProblem[] {
+  return (parsed.operation.variableDefinitions ?? []).flatMap((definition) => {
+    const name = definition.variable.name.value;
+    const place = placeOf(definition.loc);
+    if (name === LIMIT_VARIABLE) {
+      const typeText = print(nullableType(definition.type));
+      const isInt = typeText === 'Int';
+      return isInt
+        ? []
+        : [
+            {
+              message: `$${LIMIT_VARIABLE} is declared Int, the number of ids wanted; this one is ${typeText}.`,
+              ...place,
+            },
+          ];
+    }
+    if (isRequiredVariable(definition)) {
+      const message = `$${name} is required but binds nothing: a list binds only $${LIMIT_VARIABLE}. Make it nullable, or give it a default.`;
+      return [{ message, ...place }];
+    }
+    return [];
+  });
+}
+
+/**
+ * Checks that a list's root field returns a list and selects each entity's id, by response key.
+ *
+ * @param parsed - The list document.
+ * @param schema - The member's schema.
+ * @returns The problems.
+ */
+function listSelectionProblems(parsed: MemberDocument, schema: GraphQLSchema): DocumentProblem[] {
+  const root = parsed.rootField.name.value;
+  const place = placeOf(parsed.rootField.loc);
+  const rootType = schema.getQueryType()?.getFields()[root]?.type;
+  const returnsList = rootType !== undefined && isListType(getNullableType(rootType));
+  const selectsId = (parsed.rootField.selectionSet?.selections ?? []).some(
+    (selection) => selection.kind === Kind.FIELD && (selection.alias?.value ?? selection.name.value) === ID_FIELD,
+  );
+  const problems: DocumentProblem[] = [];
+  if (rootType !== undefined && returnsList === false) {
+    problems.push({ message: `A list's root field returns a list of the entities; ${root} does not.`, ...place });
+  }
+  if (selectsId === false) {
+    problems.push({
+      message: `The list selects each entity's id as "${ID_FIELD}" directly under ${root}; alias the upstream's field if it is called something else (${ID_FIELD}: uuid).`,
+      ...place,
+    });
   }
   return problems;
 }
@@ -347,6 +414,10 @@ function sharedTypeProblems(
  * @returns The bindings.
  */
 function sharedBindingsOf(concept: Concept, site: ProblemSite, parsed: MemberDocument): SharedBinding[] {
+  // A list binds no field, whatever its variables are called.
+  if (site.operation === ConceptOperation.List) {
+    return [];
+  }
   return (parsed.operation.variableDefinitions ?? []).flatMap((definition) => {
     const field = boundField(concept, definition.variable.name.value);
     if (field === undefined || field.mode === FieldMode.Owned) {
@@ -354,6 +425,30 @@ function sharedBindingsOf(concept: Concept, site: ProblemSite, parsed: MemberDoc
     }
     return [{ ...site, field: field.name, definition, typeText: print(nullableType(definition.type)) }];
   });
+}
+
+/**
+ * Checks what a document selects, for the documents whose result is read: the fetch and the list.
+ *
+ * @param concept - The concept.
+ * @param operation - Which document it is.
+ * @param parsed - The document.
+ * @param schema - The member's schema.
+ * @returns The problems; none for a write.
+ */
+function selectionProblems(
+  concept: Concept,
+  operation: ConceptOperation,
+  parsed: MemberDocument,
+  schema: GraphQLSchema,
+): DocumentProblem[] {
+  if (operation === ConceptOperation.Fetch) {
+    return fetchSelectionProblems(concept, parsed);
+  }
+  if (operation === ConceptOperation.List) {
+    return listSelectionProblems(parsed, schema);
+  }
+  return [];
 }
 
 /**
@@ -381,14 +476,18 @@ export function validateConcept(concept: Concept, schemas: ReadonlyMap<string, G
       continue;
     }
     for (const operation of CONCEPT_OPERATIONS) {
+      const text = member.documents[operation];
+      if (text === undefined) {
+        continue;
+      }
       const site = { concept: concept.name, member: member.upstream, operation };
-      const { parsed, problems: shapeProblems } = readMemberDocument(member.documents[operation], operation);
+      const { parsed, problems: shapeProblems } = readMemberDocument(text, operation);
       problems.push(...shapeProblems.map((problem) => ({ ...site, ...problem })));
       if (parsed === null) {
         continue;
       }
       const schemaErrors = validate(schema, parsed.document).map(fromGraphqlError);
-      const selectionErrors = operation === ConceptOperation.Fetch ? fetchSelectionProblems(concept, parsed) : [];
+      const selectionErrors = selectionProblems(concept, operation, parsed, schema);
       const bindingErrors = bindingProblems(concept, member, operation, parsed);
       problems.push(
         ...[...schemaErrors, ...selectionErrors, ...bindingErrors].map((problem) => ({ ...site, ...problem })),
@@ -400,19 +499,22 @@ export function validateConcept(concept: Concept, schemas: ReadonlyMap<string, G
   return problems;
 }
 
-/** A member's four documents, parsed. */
-export type MemberDocuments = Readonly<Record<ConceptOperation, MemberDocument>>;
+/** A member's documents, parsed: the four every member has, and its list or null. */
+export type MemberDocuments = Readonly<
+  Record<RequiredOperation, MemberDocument> & { [ConceptOperation.List]: MemberDocument | null }
+>;
 
 /**
  * Parses one document of a validated member.
  *
  * @param member - The member.
  * @param operation - Which document.
+ * @param text - The document's text.
  * @returns The parsed document.
  * @throws When it does not read, which means the concept skipped validation.
  */
-function readValidated(member: ConceptMember, operation: ConceptOperation): MemberDocument {
-  const { parsed, problems } = readMemberDocument(member.documents[operation], operation);
+function readValidated(member: ConceptMember, operation: ConceptOperation, text: string): MemberDocument {
+  const { parsed, problems } = readMemberDocument(text, operation);
   if (parsed === null) {
     const reason = problems.map((problem) => problem.message).join(' ');
     throw new Error(`${member.upstream}'s ${operation} document does not read: ${reason} Run validateConcepts first.`);
@@ -421,18 +523,20 @@ function readValidated(member: ConceptMember, operation: ConceptOperation): Memb
 }
 
 /**
- * Parses a validated member's four documents, for the generator and the engine.
+ * Parses a validated member's documents, for the generator and the engine.
  *
  * @param member - A member of a concept that passed validateConcept.
  * @returns Each document, parsed.
  * @throws When a document does not read, which means the concept skipped validation.
  */
 export function memberDocuments(member: ConceptMember): MemberDocuments {
+  const { documents } = member;
   return Object.freeze({
-    fetch: readValidated(member, ConceptOperation.Fetch),
-    create: readValidated(member, ConceptOperation.Create),
-    update: readValidated(member, ConceptOperation.Update),
-    delete: readValidated(member, ConceptOperation.Delete),
+    fetch: readValidated(member, ConceptOperation.Fetch, documents.fetch),
+    create: readValidated(member, ConceptOperation.Create, documents.create),
+    update: readValidated(member, ConceptOperation.Update, documents.update),
+    delete: readValidated(member, ConceptOperation.Delete, documents.delete),
+    list: documents.list === undefined ? null : readValidated(member, ConceptOperation.List, documents.list),
   });
 }
 

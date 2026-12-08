@@ -26,7 +26,7 @@ const DEFINITION_MAX_ROWS = 48;
 
 /** What the definition card says a definition is, unless the screen says otherwise. */
 const DEFINITION_DESCRIPTION =
-  'JSON: the concept’s name, its fields (shared by every member, or owned by one), and per member the fetch, create, update and delete documents in that upstream’s schema, each binding $id. Saving checks every document against its upstream.';
+  'JSON: the concept’s name, its fields (shared by every member, or owned by one), and per member the fetch, create, update and delete documents in that upstream’s schema, each binding $id, and optionally a list document selecting each id, which the concept’s list query reads. Saving checks every document against its upstream.';
 
 /** How the stored problems are introduced, unless the screen says otherwise. */
 const STORED_PROBLEMS = {

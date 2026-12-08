@@ -366,3 +366,91 @@ describe('read', () => {
     expect((await run(READ, { id: NOBODY_ID })).team).toBeNull();
   });
 });
+
+describe('list', () => {
+  const LIST = /* GraphQL */ `
+    query ($limit: Int, $offset: Int) {
+      teamList(limit: $limit, offset: $offset) { id slug presence { app status } }
+    }
+  `;
+  /** A team only billing has. */
+  const BILLING_ONLY_ID = '0190a5d2-7c3e-7b4a-9f10-2d6e8c4b1a37';
+
+  /**
+   * Creates `core` in both upstreams, and a second team in billing alone.
+   */
+  async function createTwo(): Promise<void> {
+    await createCore();
+    await run(CREATE, {
+      id: BILLING_ONLY_ID,
+      shared: { slug: 'ops', name: 'Ops' },
+      billing: { plan: 'FREE' },
+      in: ['BILLING'],
+    });
+  }
+
+  it('joins the ids every member lists, in member order without repeats, each with its presence', async () => {
+    await createTwo();
+    const data = await run(LIST);
+    expect(data.teamList).toEqual([
+      {
+        id: CORE_ID,
+        slug: 'core',
+        presence: [
+          { app: 'DIRECTORY', status: 'PRESENT' },
+          { app: 'BILLING', status: 'PRESENT' },
+        ],
+      },
+      {
+        id: BILLING_ONLY_ID,
+        slug: 'ops',
+        presence: [
+          { app: 'DIRECTORY', status: 'MISSING' },
+          { app: 'BILLING', status: 'PRESENT' },
+        ],
+      },
+    ]);
+  });
+
+  it('pages the joined list, binding a paged member’s $limit to offset + limit', async () => {
+    await createTwo();
+    upstreams.calls = [];
+    const second = await run(LIST, { limit: 1, offset: 1 });
+    expect(second.teamList).toEqual([expect.objectContaining({ id: BILLING_ONLY_ID })]);
+    expect(upstreams.calls.filter((call) => call.query.includes('teams('))).toHaveLength(1);
+  });
+
+  it('leaves out a member whose list fails, and fails only when every member does', async () => {
+    await createTwo();
+    upstreams.unreachable.add('directory');
+    const data = await run(LIST);
+    expect(data.teamList).toEqual([
+      expect.objectContaining({ id: CORE_ID }),
+      expect.objectContaining({ id: BILLING_ONLY_ID }),
+    ]);
+    upstreams.unreachable.add('billing');
+    const failed = await graphql({ schema, source: LIST });
+    expect(failed.errors?.[0]?.extensions.code).toBe('UPSTREAM_FAILED');
+  });
+
+  it('refuses a page out of range before any upstream is called', async () => {
+    const empty = await graphql({ schema, source: LIST, variableValues: { limit: 0 } });
+    expect(empty.errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT');
+    const negative = await graphql({ schema, source: LIST, variableValues: { offset: -1 } });
+    expect(negative.errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT');
+    expect(upstreams.calls).toEqual([]);
+  });
+
+  it('is not served when no member has a list document', () => {
+    const concept = teamConcept();
+    const unlisted = {
+      ...concept,
+      members: concept.members.map(({ documents: { list: _list, ...documents }, ...member }) => ({
+        ...member,
+        documents,
+      })),
+    };
+    const served = createConceptSubgraph([conceptSchema.parse(unlisted)], CONCEPT_SCHEMAS, upstreams.execute);
+    expect(served.getQueryType()?.getFields().teamList).toBeUndefined();
+  });
+});

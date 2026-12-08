@@ -61,7 +61,7 @@
       "file": "modules/workspaces.tsx",
       "name": "AI workspaces",
       "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them.",
-      "upstreams": ["ai", "agents", "llm", "mcp"]
+      "upstreams": ["ai"]
     }
   ],
   "pages": [{ "key": "workspaces", "title": "AI workspaces", "items": [{ "module": "workspaces", "fullWidth": true }] }]

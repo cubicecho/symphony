@@ -60,6 +60,12 @@ describe('generateConceptSdl', () => {
     expect(signature('teamDelete')).toEqual(['id: ID!']);
   });
 
+  it('lists the entities, under a noun-first name no drizzle-graphql upstream generates', () => {
+    const list = schema.getQueryType()?.getFields().teamList;
+    expect(list?.type.toString()).toBe('[Team!]!');
+    expect(list?.args.map((arg) => `${arg.name}: ${arg.type}`)).toEqual(['limit: Int', 'offset: Int']);
+  });
+
   it('composes several concepts into one schema without clashes', () => {
     const both = buildSchema(generateConceptSdl([teamConcept(), teamConcept('Squad')], CONCEPT_SCHEMAS));
     const mutations = Object.keys(both.getMutationType()?.getFields() ?? {});

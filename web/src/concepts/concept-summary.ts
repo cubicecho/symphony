@@ -1,8 +1,11 @@
 // Reading a concept definition for display. The definition is JSON the user edits, so every reader here takes
 // `unknown`, tolerates a half-typed draft, and ignores keys it does not know: those are kept in the JSON as typed.
 
-/** The four documents a member holds, in the order the server reports problems. */
-export const CONCEPT_OPERATIONS = ['fetch', 'create', 'update', 'delete'] as const;
+/** The documents a member holds, in the order the server reports problems. Every member has all but the list. */
+export const CONCEPT_OPERATIONS = ['fetch', 'create', 'update', 'delete', 'list'] as const;
+
+/** The document a member may leave out: then the concept's list query lists nothing from it. */
+export const OPTIONAL_OPERATION = 'list' satisfies ConceptOperation;
 
 /** One of a member's documents. */
 export type ConceptOperation = (typeof CONCEPT_OPERATIONS)[number];

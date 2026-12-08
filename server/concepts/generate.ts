@@ -1,5 +1,6 @@
 // Generates the SDL of the concept subgraph: per concept, the inputs its mutations take, its presence and
-// write-result types, one query and four mutations. Every entity is keyed by its Symphony UUID, `id: ID!`.
+// write-result types, a query, a list query when a member can list, and four mutations. Every entity is keyed by
+// its Symphony UUID, `id: ID!`.
 // Field types come from the variables that bind each field (validate.ts); an upstream input, enum or scalar
 // an owned field uses is copied under a member prefix.
 import {
@@ -15,6 +16,7 @@ import {
   type VariableDefinitionNode,
   visit,
 } from 'graphql';
+import { CONCEPT_LIST_DEFAULTS } from '../core/defaults.ts';
 import {
   type Concept,
   type ConceptField,
@@ -22,12 +24,14 @@ import {
   FieldMode,
   fieldsOwnedBy,
   ID_FIELD,
+  isListable,
   lowerFirst,
   memberApp,
   memberArgumentName,
   memberEnumValue,
   memberTypeName,
   PRESENCE_FIELD,
+  type RequiredOperation,
 } from './concept.ts';
 import { boundField, isRequiredVariable, type MemberDocuments, memberDocuments, nullableType } from './validate.ts';
 
@@ -79,6 +83,8 @@ export interface ConceptNames {
   type: string;
   /** Its query field: `team`. */
   query: string;
+  /** Its list query field: `teamList`. */
+  list: string;
   app: string;
   presence: string;
   writeResult: string;
@@ -97,10 +103,10 @@ export interface ConceptNames {
 /**
  * Names everything generated for a concept, so the generator and the resolvers agree.
  *
- * The mutations put the noun first (`teamCreate`). Members are often generated APIs, and those put the verb first
- * (drizzle-graphql's `createTeam`, `updateTeam`, `deleteTeam`), with their own arguments and results. A concept
- * field of the same name would stop the graph composing: wiring renames a member's lookup out of the way, and no
- * other root field.
+ * The list and the mutations put the noun first (`teamList`, `teamCreate`). Members are often generated APIs, and
+ * those put the verb first (drizzle-graphql's `createTeam`, `updateTeam`, `deleteTeam`) or pluralize the noun
+ * (`teams`, `teamsAggregate`), with their own arguments and results. A concept field of the same name would stop
+ * the graph composing: wiring renames a member's lookup out of the way, and no other root field.
  *
  * @param concept - The concept, or just its name.
  * @returns Its type, input and field names.
@@ -111,6 +117,7 @@ export function conceptNames(concept: Pick<Concept, 'name'>): ConceptNames {
   return {
     type: name,
     query: field,
+    list: `${field}List`,
     app: `${name}App`,
     presence: `${name}Presence`,
     writeResult: `${name}WriteResult`,
@@ -194,7 +201,7 @@ function copyType(name: string, prefix: string, schema: GraphQLSchema, copies: C
 function bindingOf(
   concept: Concept,
   documents: MemberDocuments,
-  operation: ConceptOperation,
+  operation: RequiredOperation,
   field: ConceptField,
 ): VariableDefinitionNode | undefined {
   const definitions = documents[operation].operation.variableDefinitions ?? [];
@@ -241,7 +248,7 @@ function ownInputs(concept: Concept, member: MemberPlan): { types: string[]; cre
   const prefix = `${concept.name}${memberTypeName(member.app)}`;
   const copies: CopiedTypes = new Map();
   const owned = fieldsOwnedBy(concept, member.app);
-  const lines = (operation: ConceptOperation, isPatch: boolean) =>
+  const lines = (operation: RequiredOperation, isPatch: boolean) =>
     owned.flatMap((field) => {
       const definition = bindingOf(concept, member.documents, operation, field);
       if (definition === undefined) {
@@ -338,10 +345,13 @@ function generateConcept(concept: Concept, schemas: ReadonlyMap<string, GraphQLS
     ...own.map((member) => member.updateArg),
   ];
   const argList = (args: string[]) => args.filter((arg) => arg.length > 0).join(', ');
+  const { defaultPageSize, maxPageSize } = CONCEPT_LIST_DEFAULTS;
+  const listQuery = `  "${concept.name}s the upstreams list, each read from every upstream: the ids of each upstream with a list, in upstream order without repeats. \`limit\` is ${defaultPageSize} when left out, at most ${maxPageSize}."\n  ${names.list}(limit: Int, offset: Int): [${names.type}!]!`;
   return {
     types,
     queries: [
       `  "A ${concept.name} by its id, read from every upstream. Null when none has it."\n  ${names.query}(${ID_FIELD}: ID!): ${names.type}`,
+      ...(isListable(concept) ? [listQuery] : []),
     ],
     mutations: [
       `  "Creates a ${concept.name} in several upstreams at once, under the UUID \`${ID_FIELD}\` or a new one: exactly the ones in \`in\`, or else every upstream that creates by default, but those in \`except\`."\n  ${names.create}(${argList(createArgs)}): ${names.writeResult}!`,

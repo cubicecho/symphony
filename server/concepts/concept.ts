@@ -1,7 +1,8 @@
 // A concept: one domain entity (a Team, say) that lives in several upstreams and is read and written as one.
 // It is data: which fields every member shares, which one member owns, and per member the GraphQL documents
-// that fetch, create, update and delete it in that upstream's own schema. Every entity is identified by one
-// Symphony UUID, its `id`, which every member stores as its own id; no concept declares it as a field.
+// that fetch, create, update and delete it in that upstream's own schema, and optionally list its ids. Every
+// entity is identified by one Symphony UUID, its `id`, which every member stores as its own id; no concept declares
+// it as a field.
 import { z } from 'zod';
 
 /** How a concept field is written and read. */
@@ -13,17 +14,27 @@ export const FieldMode = {
 } as const;
 export type FieldMode = (typeof FieldMode)[keyof typeof FieldMode];
 
-/** The four documents a member stores, and the operation type each must be. */
+/** The documents a member stores. Every member has the first four; `list` is optional. */
 export const ConceptOperation = {
   Fetch: 'fetch',
   Create: 'create',
   Update: 'update',
   Delete: 'delete',
+  List: 'list',
 } as const;
 export type ConceptOperation = (typeof ConceptOperation)[keyof typeof ConceptOperation];
 
+/** The document a member may leave out: without it, the concept's list query lists nothing from that member. */
+export type OptionalOperation = typeof ConceptOperation.List;
+
+/** The documents every member has. */
+export type RequiredOperation = Exclude<ConceptOperation, OptionalOperation>;
+
 /** Every operation, in the order problems are reported. */
 export const CONCEPT_OPERATIONS: readonly ConceptOperation[] = Object.values(ConceptOperation);
+
+/** The variable a list document may take for how many ids the concept's list query needs from it, as `$limit`. */
+export const LIMIT_VARIABLE = 'limit';
 
 /** The field of the generated concept type, and the argument, that hold the entity's Symphony UUID. */
 export const ID_FIELD = 'id';
@@ -104,6 +115,11 @@ export const conceptMemberSchema = z.object({
     create: z.string().min(1),
     update: z.string().min(1),
     delete: z.string().min(1),
+    /**
+     * A query with one root field: a list of the entities, selecting each one's `id`. Left out, the concept's list
+     * query lists nothing from this member (its entities still show up when another member lists them).
+     */
+    list: z.string().min(1).optional(),
   }),
 });
 export type ConceptMember = z.infer<typeof conceptMemberSchema>;
@@ -237,6 +253,16 @@ export function memberApp(member: Pick<ConceptMember, 'app' | 'upstream'>): stri
  */
 export function createsByDefault(member: Pick<ConceptMember, 'createByDefault'>): boolean {
   return member.createByDefault ?? true;
+}
+
+/**
+ * Tells whether a concept has a list query: any member has a list document.
+ *
+ * @param concept - The concept.
+ * @returns True when at least one member can list its entities.
+ */
+export function isListable(concept: Pick<Concept, 'members'>): boolean {
+  return concept.members.some((member) => member.documents.list !== undefined);
 }
 
 /**

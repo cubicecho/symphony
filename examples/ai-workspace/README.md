@@ -39,10 +39,12 @@ service's `enabled`. They are also two different switches: a workspace can be on
 
 Each member uses the routers' generic `workspace(where:)`, `createWorkspace(values:)`, `updateWorkspace(where:, set:)`
 and `deleteWorkspace(where:)`, which all three have with the same shape. `createWorkspace` takes an optional `id`,
-which is how the shared UUID gets in.
+which is how the shared UUID gets in. Each member's `list` document is `workspaces(limit: $limit, orderBy: { id })`,
+selecting only the ids.
 
-The concept's mutations are `workspaceCreate`, `workspaceUpdate`, `workspaceAttach` and `workspaceDelete`. Noun
-first, so they never meet the routers' own `createWorkspace`, `updateWorkspace` and `deleteWorkspace`.
+The concept serves `workspace(id:)`, `workspaceList(limit:, offset:)`, `workspaceCreate`, `workspaceUpdate`,
+`workspaceAttach` and `workspaceDelete`. Noun first, so they never meet the routers' own `createWorkspace` and
+`workspaces`. The module reads the whole list, with each workspace's presence, from `workspaceList`.
 
 ## Install
 
@@ -107,8 +109,4 @@ These are gaps in Symphony, found while writing this package. Each is pinned by
 3. **The three routers don't compose as one graph.** Their generated schemas share names that mean different things
    (`Provider`, `deleteProvider`, `saveWorkspace`, and more). The unified API prefixes a clash between graphs, but
    inside a graph a clash needs a wiring override, and a package can't carry one.
-4. **A concept has no list query.** It serves one entity by id, so the module lists the ids each service has (from
-   its slot) and reads each through the concept for its fields and presence.
-
-The module itself compiles: its documents for each service against that service's schema, and its graph documents
-against the API the concept generates.
+   The module itself compiles against the API the concept generates.

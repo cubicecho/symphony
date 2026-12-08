@@ -23,6 +23,8 @@ export const DIRECTORY_SDL = /* GraphQL */ `
 
   type Query {
     team(id: ID!): Team
+    "The first teams, in the order they were added."
+    teams(limit: Int): [Team!]!
   }
 
   type Mutation {
@@ -62,6 +64,8 @@ export const BILLING_SDL = /* GraphQL */ `
 
   type Query {
     account(id: ID!): Account
+    "Every account, unpaged."
+    accounts: [Account!]!
   }
 
   type Mutation {
@@ -134,7 +138,10 @@ export function createConceptUpstreams(): ConceptUpstreams {
   const directory = createSchema({
     typeDefs: DIRECTORY_SDL,
     resolvers: {
-      Query: { team: (_: unknown, args: { id: string }) => teams.get(args.id) ?? null },
+      Query: {
+        team: (_: unknown, args: { id: string }) => teams.get(args.id) ?? null,
+        teams: (_: unknown, args: { limit?: number | null }) => [...teams.values()].slice(0, args.limit ?? undefined),
+      },
       Mutation: {
         addTeam: (_: unknown, args: { input: { id: string; slug: string; name: string } }) => {
           if (teams.has(args.input.id)) {
@@ -175,7 +182,10 @@ export function createConceptUpstreams(): ConceptUpstreams {
   const billing = createSchema({
     typeDefs: BILLING_SDL,
     resolvers: {
-      Query: { account: (_: unknown, args: { id: string }) => accounts.get(args.id) ?? null },
+      Query: {
+        account: (_: unknown, args: { id: string }) => accounts.get(args.id) ?? null,
+        accounts: () => [...accounts.values()],
+      },
       Mutation: {
         openAccount: (
           _: unknown,
@@ -268,6 +278,7 @@ export function teamConcept(name = 'Team'): Concept {
           update:
             'mutation ($id: ID!, $slug: String, $name: String) { renameTeam(id: $id, slug: $slug, name: $name) { id } }',
           delete: 'mutation ($id: ID!) { removeTeam(id: $id) }',
+          list: 'query ($limit: Int) { teams(limit: $limit) { id } }',
         },
       },
       {
@@ -285,6 +296,7 @@ export function teamConcept(name = 'Team'): Concept {
             '}',
           ].join('\n'),
           delete: 'mutation ($id: ID!) { closeAccount(id: $id) { id } }',
+          list: 'query { accounts { id } }',
         },
       },
     ],

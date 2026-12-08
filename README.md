@@ -49,7 +49,8 @@ You then place the module on a page.
 **Concept proposals.** A proposal is for one graph, which all its members are in. `propose_concepts` drafts concepts from the upstreams' cached schemas: object types in two
 or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by
 id. Fields every member has with one scalar type are shared, the rest owned; `createX` / `updateX` / `deleteX`
-become member documents when their arguments map by name. Each draft comes with reasons, a confidence per
+become member documents when their arguments map by name, and a Query field listing the type becomes the optional
+list document. Each draft comes with reasons, a confidence per
 decision, and the concept validator's problems. `submit_concept` stores a definition as a pending proposal (resubmit
 with the returned id until it passes), and a person accepts or rejects it over the admin API
 (`acceptConceptProposal`, `rejectConceptProposal`); accepting saves it as a concept.

@@ -7,6 +7,8 @@
 // - A field every member has with one built-in scalar type is shared; a field only some members have is owned.
 // - `createX`, `updateX` and `deleteX` become the member's write documents when their arguments map onto the
 //   concept's fields by name; otherwise the document is left out, with why.
+// - A Query field that returns a list of the type and needs no argument is the member's list document, paged by
+//   its `limit` when it has one.
 // Every decision comes with a plain-language reason and how sure the proposer is of it. Drafts are not checked
 // here: the proposal service runs each through the concept validator.
 import {
@@ -30,7 +32,7 @@ import {
   specifiedScalarTypes,
 } from 'graphql';
 import { PROPOSAL_DEFAULTS, type ProposalSettings } from '../core/defaults.ts';
-import { type ConceptField, ConceptOperation, FieldMode, ID_FIELD, ID_VARIABLE } from './concept.ts';
+import { type ConceptField, ConceptOperation, FieldMode, ID_FIELD, ID_VARIABLE, LIMIT_VARIABLE } from './concept.ts';
 import { conceptNames } from './generate.ts';
 
 /** How sure the proposer is of one decision. */
@@ -369,17 +371,22 @@ function typeClashNote(name: string, holders: ReadonlyArray<{ member: ReadyMembe
 }
 
 /**
- * Lists the mutations of a member's upstream that the concept's generated mutations would clash with on the
- * unified API: its own `widgetCreate` beside the generated one, for instance.
+ * Lists the root fields of a member's upstream that the concept's generated list and mutations would clash with on
+ * the unified API: its own `widgetCreate` beside the generated one, for instance. Its lookup is renamed by wiring.
  *
  * @param member - The member.
  * @param conceptName - The concept's name.
- * @returns The clashing mutation names.
+ * @returns The clashing field names.
  */
 function generatedNameClashes(member: ReadyMember, conceptName: string): string[] {
   const names = conceptNames({ name: conceptName });
+  const queries = member.schema.getQueryType()?.getFields() ?? {};
   const mutations = member.schema.getMutationType()?.getFields() ?? {};
-  return [names.create, names.update, names.attach, names.delete].filter((name) => mutations[name] !== undefined);
+  const clashingQueries = queries[names.list] === undefined ? [] : [names.list];
+  const clashingMutations = [names.create, names.update, names.attach, names.delete].filter(
+    (name) => mutations[name] !== undefined,
+  );
+  return [...clashingQueries, ...clashingMutations];
 }
 
 /**
@@ -661,6 +668,48 @@ function writeDocument(
 }
 
 /**
+ * Finds a Query field that lists a type: it returns a list of the type and needs no argument.
+ *
+ * @param schema - The upstream's schema.
+ * @param type - The entity's type.
+ * @returns The first such field, or undefined.
+ */
+function listFieldOf(schema: GraphQLSchema, type: GraphQLObjectType): GraphQLField<unknown, unknown> | undefined {
+  return Object.values(schema.getQueryType()?.getFields() ?? {}).find((field) => {
+    const nullable = getNullableType(field.type);
+    const listsType = isListType(nullable) && getNamedType(nullable) === type;
+    return listsType && field.args.some(isRequired) === false;
+  });
+}
+
+/**
+ * Drafts a member's list document, which selects each entity's id and passes `$limit` on when the field is paged.
+ *
+ * @param member - The member.
+ * @returns The document, or null with why it was left out.
+ */
+function listDocument(member: ReadyMember): DraftDocument {
+  const about = `${member.upstream} ${ConceptOperation.List}`;
+  const field = listFieldOf(member.schema, member.type);
+  if (field === undefined) {
+    const reason = `No Query field returns a list of ${member.type.name} without needing an argument, so the concept lists nothing from ${member.upstream}. A list is optional; write one by hand to list from it.`;
+    return { text: null, reason: { about, reason, confidence: Confidence.Low } };
+  }
+  const limit = field.args.find(
+    (argument) => argument.name === LIMIT_VARIABLE && getNamedType(argument.type).name === 'Int',
+  );
+  const isPaged = limit !== undefined;
+  const text = isPaged
+    ? `query ($${LIMIT_VARIABLE}: Int) { ${field.name}(${LIMIT_VARIABLE}: $${LIMIT_VARIABLE}) { ${ID_FIELD} } }`
+    : `query { ${field.name} { ${ID_FIELD} } }`;
+  const paging = isPaged
+    ? `Its \`${LIMIT_VARIABLE}\` pages it.`
+    : `It takes no \`${LIMIT_VARIABLE}\`, so every id is read for each page.`;
+  const reason = `${field.name} returns a list of ${member.type.name}, so it is the list. ${paging}`;
+  return { text, reason: { about, reason, confidence: isPaged ? Confidence.High : Confidence.Medium } };
+}
+
+/**
  * Drafts one concept from a candidate whose ready members number two or more.
  *
  * @param candidate - The candidate.
@@ -694,7 +743,7 @@ function draftConcept(
     if (clashes.length > 0) {
       reasons.push({
         about: `member ${member.upstream}`,
-        reason: `${member.upstream} has its own ${clashes.join(', ')}, which the unified API's generated ${candidate.name} mutations would clash with, so it won't compose. Rename the concept, or rename those mutations with a wiring override.`,
+        reason: `${member.upstream} has its own ${clashes.join(', ')}, which the unified API's generated ${candidate.name} fields would clash with, so it won't compose. Rename the concept, or rename those fields with a wiring override.`,
         confidence: Confidence.High,
       });
     }
@@ -715,6 +764,11 @@ function draftConcept(
       }
       reasons.push(drafted.reason);
     }
+    const listed = listDocument(member);
+    if (listed.text !== null) {
+      documents[ConceptOperation.List] = listed.text;
+    }
+    reasons.push(listed.reason);
     return { upstream: member.upstream, documents };
   });
   return { definition: { name: candidate.name, fields, members: draftMembers }, reasons };
