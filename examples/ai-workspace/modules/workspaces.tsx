@@ -323,13 +323,13 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
       }
       footerActionsSlot={
         <>
-          <Button variant="outline" content="Cancel" onPress={onDone} />
+          <Button variant="outline" content="Cancel" onClick={onDone} />
           <Button
             variant="positive"
             content={workspace === null ? 'Create' : 'Save'}
             loading={isSaving}
             disabled={draft.name.trim() === '' || draft.slug.trim() === '' || draft.apps.length === 0}
-            onPress={save}
+            onClick={save}
           />
         </>
       }
@@ -361,7 +361,7 @@ function WorkspaceRow({ workspace, onEdit }: { workspace: Workspace; onEdit: (wo
       }
       actionSlot={
         <span className="flex gap-1">
-          <Button variant="outline" size="xs" content="Edit" onPress={() => onEdit(workspace)} />
+          <Button variant="outline" size="xs" content="Edit" onClick={() => onEdit(workspace)} />
           <ConfirmButton
             variant="destructive-outline"
             size="xs"
@@ -391,7 +391,7 @@ export default function AiWorkspaces() {
     <CardLayout
       title="AI workspaces"
       description="One workspace across agent-router, llm-router and mcp-router, under one id."
-      actionSlot={<Button variant="positive-outline" content="New workspace" onPress={() => setEditing('new')} />}
+      actionSlot={<Button variant="positive-outline" content="New workspace" onClick={() => setEditing('new')} />}
       contentSlot={
         <div className="flex flex-col gap-4">
           {editing === null ? null : (
