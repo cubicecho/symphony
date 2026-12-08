@@ -1,3 +1,11 @@
+# [7.1.0](https://github.com/cubicecho/symphony/compare/v7.0.1...v7.1.0) (2026-12-08)
+
+### Features
+
+* **pages:** draw a TABS page as tabs, one per item, the open one in the URL ([3698887](https://github.com/cubicecho/symphony/commit/3698887afb83ad52f13df882861d9ae289bc5045))
+* **pages:** store a page's layout, grid or tabs, and serve it over GraphQL, MCP and packages ([2c6f0cc](https://github.com/cubicecho/symphony/commit/2c6f0cc85130e2ee4d8226c525fb4b2b1c2e0db9))
+* **pages:** the page layout contract: PageLayout GRID or TABS on Page and SavePageInput ([58a6ff1](https://github.com/cubicecho/symphony/commit/58a6ff111cafbe3e1565bb23abbc0566e4088af4))
+
 ## [7.0.1](https://github.com/cubicecho/symphony/compare/v7.0.0...v7.0.1) (2026-12-08)
 
 ### Bug Fixes
