@@ -4,7 +4,7 @@
   "description": "One Workspace across agent-router, llm-router and mcp-router, stored in each under one shared UUID.",
   "slots": {
     "agents": {
-      "description": "agent-router: workspaces, with their run limit, the agents each may run and its keys; and the providers and agents themselves.",
+      "description": "agent-router: workspaces, with their run limit, the agents each may run, its keys and its MCP link; and the providers and agents themselves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -15,6 +15,11 @@
         "Workspace.maxConcurrentRuns",
         "Workspace.agents",
         "Workspace.keys",
+        "Workspace.mcp",
+        "WorkspaceMcp.url",
+        "WorkspaceMcp.keySet",
+        "WorkspaceMcp.servers",
+        "Mutation.setWorkspaceMcp",
         "Query.agents",
         "Query.publicUrl",
         "Query.providers",
@@ -31,6 +36,7 @@
         "WorkspaceKey.start",
         "CreatedWorkspaceKey.secret",
         "Provider.apiKeySet",
+        "Provider.baseUrl",
         "Agent.liveRevision",
         "AgentRevision.document",
         "AgentRevision.warnings",
@@ -93,6 +99,8 @@
         "Workspace.enabled",
         "Workspace.members",
         "Query.servers",
+        "Query.routerStatus",
+        "RouterStatus.mcpOpen",
         "Mutation.saveWorkspace",
         "SaveWorkspaceInput.id",
         "Query.serverRuntimes",

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { gql, useMutation, useQuery } from 'symphony';
 import { CardLayout } from '@/components/card-layout';
 import { Combobox } from '@/components/combobox';
@@ -10,6 +10,7 @@ import { FormField } from '@/components/form-field';
 import { List } from '@/components/list';
 import { ListItem } from '@/components/list-item';
 import { LoadState } from '@/components/load-state';
+import { PasswordInput } from '@/components/password-input';
 import { PropertyList, PropertyRow } from '@/components/property-list';
 import { Section } from '@/components/section';
 import { Alert } from '@/components/ui/alert';
@@ -151,10 +152,13 @@ const LLM_SAVE = gql.from('llm')`
   }
 `;
 
-// mcp-router's own API: its servers, a workspace's members, and saveWorkspace, which replaces the workspace (by id)
+// mcp-router's own API: whether /mcp takes clients without a key, its servers, a workspace's members, and saveWorkspace, which replaces the workspace (by id)
 // with its whole member list.
 const MCP_CHOICES = gql.from('mcp')`
   query McpChoices {
+    routerStatus {
+      mcpOpen
+    }
     servers(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
       id
       name
@@ -188,11 +192,16 @@ const MCP_SAVE = gql.from('mcp')`
   }
 `;
 
-// agent-router's own API: its agents, which of them a workspace may run (one link each), the workspace's keys, and
-// where the router says apps reach it. A key's secret is served once, by createWorkspaceKey, and never read back.
+// agent-router's own API: its agents and providers, which agents a workspace may run (one link each), the workspace's
+// keys and MCP link, and where the router says apps reach it. A key's secret is served once, by createWorkspaceKey,
+// and never read back.
 const AGENT_CHOICES = gql.from('agents')`
   query AgentChoices {
     publicUrl
+    providers(limit: 200) {
+      name
+      baseUrl
+    }
     agents(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
       id
       name
@@ -215,6 +224,14 @@ const AGENT_SELECTION = gql.from('agents')`
         createdAt
         expiresAt
       }
+      mcp {
+        url
+        keySet
+        servers {
+          id
+          name
+        }
+      }
     }
   }
 `;
@@ -231,6 +248,24 @@ const UNGRANT_AGENT = gql.from('agents')`
   mutation UngrantAgent($id: UUID!) {
     deleteWorkspaceAgent(where: { id: { eq: $id } }) {
       id
+    }
+  }
+`;
+
+// agent-router's provider for the workspace's llm-router endpoint. setProvider adds or changes it by name.
+const SET_PROVIDER = gql.from('agents')`
+  mutation SetWorkspaceProvider($name: String!, $baseUrl: String!) {
+    setProvider(name: $name, baseUrl: $baseUrl) {
+      id
+    }
+  }
+`;
+
+// Links the workspace to its mcp-router endpoint. A key left out keeps the one agent-router holds.
+const LINK_MCP = gql.from('agents')`
+  mutation LinkWorkspaceMcp($workspaceId: UUID!, $url: String!, $key: String) {
+    setWorkspaceMcp(workspaceId: $workspaceId, url: $url, key: $key) {
+      url
     }
   }
 `;
@@ -259,6 +294,27 @@ const APPS: { app: App; label: string }[] = [
   { app: 'LLM', label: 'llm-router' },
   { app: 'MCP', label: 'mcp-router' },
 ];
+
+/**
+ * mcp-router and llm-router at their addresses inside the ai-router stack, where agent-router reaches them, not
+ * through Symphony. A module cannot learn an upstream's address, so another setup changes these.
+ */
+const MCP_ROUTER_URL = 'http://mcp-router:3000';
+const LLM_ROUTER_URL = 'http://llm-router:3000';
+
+/** The rule agent-router checks a provider's name against. */
+const PROVIDER_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** What a save does about the workspace's MCP link in agent-router. */
+const McpLinkAction = {
+  /** Linked to the right endpoint already, and no new key typed. */
+  Keep: 'keep',
+  /** Links it, sending the key typed, or leaving the key out to keep the stored one (or because /mcp is open). */
+  Link: 'link',
+  /** Not linked, and agent-router has no key to reach /mcp with: it waits for one. */
+  WaitForKey: 'wait-for-key',
+} as const;
+type McpLinkAction = (typeof McpLinkAction)[keyof typeof McpLinkAction];
 
 const STATUS_VARIANT = {
   PRESENT: 'positive-soft',
@@ -362,14 +418,33 @@ interface WorkspaceKey {
   expiresAt: string | null;
 }
 
+/** One of agent-router's providers, an OpenAI-compatible endpoint its agents name as `<provider>/<model>`. */
+interface AgentProvider {
+  name: string;
+  baseUrl: string;
+}
+
 interface AgentChoices {
   /** Where apps reach agent-router, from its AGENT_ROUTER_PUBLIC_URL; null when that is unset. */
   publicUrl: string | null;
+  providers: AgentProvider[];
   agents: { id: string; name: string }[];
 }
 
+/** A workspace's link in agent-router to an MCP endpoint, whose servers its agents reach. The key is never served. */
+interface WorkspaceMcp {
+  url: string;
+  keySet: boolean;
+  servers: { id: string; name: string }[];
+}
+
 interface AgentSelection {
-  workspace: { id: string; agents: { id: string; agentId: string }[]; keys: WorkspaceKey[] } | null;
+  workspace: {
+    id: string;
+    agents: { id: string; agentId: string }[];
+    keys: WorkspaceKey[];
+    mcp: WorkspaceMcp | null;
+  } | null;
 }
 
 /** What the agent-router picker holds: the agents the workspace may run. */
@@ -551,15 +626,66 @@ function optionsOf(choices: Choice[]) {
  *
  * @param app - The service.
  * @param run - The save.
+ * @param step - Which of the service's saves it is, when it has several.
  * @returns Why it failed, or null when it saved.
  */
-async function attempt(app: App, run: () => Promise<unknown>): Promise<string | null> {
+async function attempt(app: App, run: () => Promise<unknown>, step?: string): Promise<string | null> {
   try {
     await run();
     return null;
   } catch (thrown) {
-    return `${labelOf(app)}: ${thrown instanceof Error ? thrown.message : String(thrown)}`;
+    const where = step === undefined ? labelOf(app) : `${labelOf(app)}: ${step}`;
+    return `${where}: ${thrown instanceof Error ? thrown.message : String(thrown)}`;
   }
+}
+
+/**
+ * The workspace's mcp-router endpoint, as agent-router reaches it.
+ *
+ * @param slug - The workspace's slug.
+ * @returns Such as `http://mcp-router:3000/mcp/w/agents`.
+ */
+function mcpUrlOf(slug: string): string {
+  return `${MCP_ROUTER_URL}/mcp/w/${slug}`;
+}
+
+/**
+ * agent-router's provider for the workspace's llm-router endpoint, which serves the workspace's members, allowed
+ * models and pools.
+ *
+ * @param slug - The workspace's slug.
+ * @returns The provider, or null when `llm-<slug>` is not a name agent-router takes.
+ */
+function llmProviderOf(slug: string): AgentProvider | null {
+  const name = `llm-${slug}`;
+  const isNameValid = slug !== '' && PROVIDER_NAME_PATTERN.test(name);
+  return isNameValid ? { name, baseUrl: `${LLM_ROUTER_URL}/w/${slug}/v1` } : null;
+}
+
+/**
+ * Decides what a save does about the workspace's MCP link, and with which key. The key is the one place the link's
+ * credentials are chosen: a key typed in the form, else the one agent-router stores, else none when /mcp is open.
+ *
+ * @param link - The link agent-router holds, or null for none.
+ * @param url - The endpoint it should point at.
+ * @param typedKey - The mcp-router API key typed in the form; empty for none.
+ * @param isMcpOpen - Whether mcp-router's /mcp takes clients without a key.
+ * @returns The action, and the key to send (undefined keeps the stored one).
+ */
+function mcpLinkStep(
+  link: WorkspaceMcp | null,
+  url: string,
+  typedKey: string,
+  isMcpOpen: boolean,
+): { action: McpLinkAction; key?: string } {
+  if (typedKey !== '') {
+    return { action: McpLinkAction.Link, key: typedKey };
+  }
+  if (link?.url === url) {
+    return { action: McpLinkAction.Keep };
+  }
+  const canReach = link?.keySet === true || isMcpOpen;
+  return { action: canReach ? McpLinkAction.Link : McpLinkAction.WaitForKey };
 }
 
 /**
@@ -655,15 +781,18 @@ function LlmPicker({
 /**
  * What the workspace exposes in mcp-router: the servers behind its endpoint.
  *
- * @param props - The pick, whether the workspace's current one is still loading, and what to do on a change.
+ * @param props - The pick, whether the workspace is new (and so starts with every server), whether its current pick
+ * is still loading, and what to do on a change.
  * @returns The section.
  */
 function McpPicker({
   value,
+  isNew,
   isLoading,
   onValueChange,
 }: {
   value: McpPick;
+  isNew: boolean;
   isLoading: boolean;
   onValueChange: (value: McpPick) => void;
 }) {
@@ -678,7 +807,11 @@ function McpPicker({
           <LoadState query={choices} what="mcp-router's servers" count={1} compact />
           <PickField
             label="Servers"
-            description="A server kept keeps what it runs with here; set overrides in mcp-router."
+            description={
+              isNew
+                ? 'Every server, to start: untick any this workspace should not have.'
+                : 'A server kept keeps what it runs with here; set overrides in mcp-router.'
+            }
             choices={choices.data?.servers ?? []}
             value={value.serverIds}
             disabled={isLoading}
@@ -841,11 +974,119 @@ function AgentKeys({ workspaceId, keys }: { workspaceId: string; keys: Workspace
 }
 
 /**
+ * The mcp-router API key agent-router reaches the workspace's endpoint with. A password box, never filled from
+ * anything stored: the key is typed once, the first time the workspace is linked, and agent-router keeps it.
+ *
+ * @param props - The key typed so far, and what to do on a change.
+ * @returns The field.
+ */
+function McpKeyField({ value, onValueChange }: { value: string; onValueChange: (value: string) => void }) {
+  return (
+    <FormField
+      label="mcp-router API key"
+      description="The stack's MCP_ROUTER_API_KEY. agent-router stores it for this workspace and never shows it again."
+      controlSlot={(props) => (
+        <PasswordInput
+          {...props}
+          autoComplete="off"
+          showLabel="Show mcp-router API key"
+          hideLabel="Hide mcp-router API key"
+          value={value}
+          onChangeText={onValueChange}
+        />
+      )}
+    />
+  );
+}
+
+/**
+ * What a save links the workspace to in agent-router: its mcp-router endpoint, whose servers its agents reach, and
+ * its llm-router endpoint as a provider, whose models they call. Each is shown as it is now, and as a save leaves it.
+ *
+ * @param props - The workspace's slug as typed and as stored, agent-router's link and providers, whether mcp-router's
+ * /mcp is open, and the key typed with what to do on a change.
+ * @returns The links.
+ */
+function AgentLinks({
+  slug,
+  savedSlug,
+  link,
+  providers,
+  isMcpOpen,
+  mcpKey,
+  onMcpKeyChange,
+}: {
+  slug: string;
+  savedSlug: string;
+  link: WorkspaceMcp | null;
+  providers: AgentProvider[];
+  isMcpOpen: boolean;
+  mcpKey: string;
+  onMcpKeyChange: (value: string) => void;
+}) {
+  const url = mcpUrlOf(slug);
+  const { action } = mcpLinkStep(link, url, mcpKey, isMcpOpen);
+  const isKeyNeeded = link?.keySet !== true && isMcpOpen === false;
+  const provider = llmProviderOf(slug);
+  const isProviderStored = providers.some((one) => one.name === provider?.name && one.baseUrl === provider?.baseUrl);
+  const oldProvider = savedSlug === '' || savedSlug === slug ? null : llmProviderOf(savedSlug);
+  const serverNames = link === null ? '' : link.servers.map((server) => server.name).join(', ');
+  const linkFacts =
+    link === null ? [] : [serverNames === '' ? 'no servers listed' : serverNames, link.keySet ? 'key stored' : null];
+  const linkPlan = action === McpLinkAction.Link ? `linked to ${url} on save` : null;
+  const linkHint = [...linkFacts, linkPlan].filter(Boolean).join(' · ');
+  return (
+    <div className="flex flex-col gap-3">
+      <PropertyList
+        contentSlot={
+          <>
+            <PropertyRow
+              label="Tools"
+              value={link?.url ?? 'Not linked'}
+              code={link !== null}
+              hint={linkHint === '' ? undefined : linkHint}
+            />
+            {provider === null ? (
+              <PropertyRow
+                label="Models"
+                value="Not linked"
+                hint={`llm-${slug} is not a provider name agent-router takes: lowercase letters, digits, dots, dashes and underscores.`}
+              />
+            ) : (
+              <PropertyRow
+                label="Models"
+                value={`${provider.name}/<model>`}
+                code
+                hint={`Agents in this workspace can use models as ${provider.name}/<model>: agent-router's provider ${provider.name}, at ${provider.baseUrl}, serving the workspace's members, allowed models and pools${isProviderStored ? '' : ', made on save'}. The Agents module suggests them once it refreshes.`}
+              />
+            )}
+          </>
+        }
+      />
+      {isKeyNeeded ? <McpKeyField value={mcpKey} onValueChange={onMcpKeyChange} /> : null}
+      {action === McpLinkAction.WaitForKey ? (
+        <Alert
+          variant="info"
+          title="Tools aren't linked yet"
+          description="agent-router needs an mcp-router API key to reach the workspace's servers. Saving without one leaves the tools unlinked."
+        />
+      ) : null}
+      {oldProvider === null ? null : (
+        <Alert
+          variant="info"
+          description={`The slug changed, so saving makes ${provider?.name ?? 'a new provider'}. ${oldProvider.name} stays, as agents may still use it: remove it in the Agents module.`}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
  * What the workspace may run in agent-router: its agents, the address an OpenAI client calls them at, and its keys.
  * Keys belong to a workspace agent-router already holds, so a new one gets them once it is created.
  *
  * @param props - The pick, agent-router's selection for the workspace (null for a new one), whether it is still
- * loading, and what to do on a change.
+ * loading, what to do on a change, and the workspace's links to mcp-router and llm-router.
  * @returns The section.
  */
 function AgentPicker({
@@ -853,11 +1094,13 @@ function AgentPicker({
   selection,
   isLoading,
   onValueChange,
+  linksSlot,
 }: {
   value: AgentPick;
   selection: AgentSelection | null;
   isLoading: boolean;
   onValueChange: (value: AgentPick) => void;
+  linksSlot: ReactNode;
 }) {
   const choices = useQuery<AgentChoices>(AGENT_CHOICES);
   const agents = choices.data?.agents ?? [];
@@ -867,7 +1110,7 @@ function AgentPicker({
     <Section
       level={3}
       title="agent-router"
-      description="The agents it may run, called with an OpenAI client at agent-router's /v1 with one of its keys."
+      description="The agents it may run, the tools and models they reach, and where an OpenAI client calls them with one of its keys."
       contentSlot={
         <div className="flex flex-col gap-3">
           <LoadState query={choices} what="agent-router's agents" count={1} compact />
@@ -879,6 +1122,7 @@ function AgentPicker({
             disabled={isLoading}
             onValueChange={(agentIds) => onValueChange({ agentIds })}
           />
+          {linksSlot}
           <AgentEndpoint publicUrl={choices.data?.publicUrl ?? null} agentNames={agentNames} />
           {held === null ? (
             <Alert variant="info" description="Keys are made here once the workspace is in agent-router." />
@@ -910,8 +1154,13 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
   const [agentPick, setAgentPick] = useState<AgentPick | null>(null);
   const [llmPick, setLlmPick] = useState<LlmPick | null>(null);
   const [mcpPick, setMcpPick] = useState<McpPick | null>(null);
+  const [mcpKey, setMcpKey] = useState('');
   const isChanged =
-    JSON.stringify(draft) !== JSON.stringify(initial) || agentPick !== null || llmPick !== null || mcpPick !== null;
+    JSON.stringify(draft) !== JSON.stringify(initial) ||
+    agentPick !== null ||
+    llmPick !== null ||
+    mcpPick !== null ||
+    mcpKey !== '';
   const [error, setError] = useState<string | null>(null);
   const [isCreated, setIsCreated] = useState(false);
   const id = workspace?.id ?? '';
@@ -921,6 +1170,21 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
   });
   const llmSelection = useQuery<LlmSelection>(LLM_SELECTION, { variables: { id }, enabled: isIn(workspace, 'LLM') });
   const mcpSelection = useQuery<McpSelection>(MCP_SELECTION, { variables: { id }, enabled: isIn(workspace, 'MCP') });
+  // The same documents the pickers read, from the same cache: agent-router's providers, and whether /mcp is open.
+  const agentChoices = useQuery<AgentChoices>(AGENT_CHOICES);
+  const mcpChoices = useQuery<{ routerStatus: { mcpOpen: boolean }; servers: Choice[] }>(MCP_CHOICES);
+  const isMcpOpen = mcpChoices.data?.routerStatus.mcpOpen === true;
+  // A new workspace starts with every server that is on, as the global set does, until the reader narrows it; an
+  // edit starts with what mcp-router holds.
+  const isNew = workspace === null;
+  const mcpServerIds =
+    mcpPick?.serverIds ??
+    (isNew
+      ? (mcpChoices.data?.servers ?? []).filter((server) => server.enabled).map((server) => server.id)
+      : (mcpSelection.data?.workspace?.members ?? []).map((one) => one.serverId));
+  const isMcpPickSaved = mcpPick !== null || isNew;
+  const mcpLink = agentSelection.data?.workspace?.mcp ?? null;
+  const providers = agentChoices.data?.providers ?? [];
   const create = useMutation<{ workspaceCreate: WriteResult }>(CREATE);
   const update = useMutation<{ workspaceUpdate: WriteResult }>(UPDATE);
   const attach = useMutation<{ workspaceAttach: WriteResult }>(ATTACH);
@@ -928,6 +1192,8 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
   const saveMcp = useMutation(MCP_SAVE);
   const grantAgent = useMutation(GRANT_AGENT);
   const ungrantAgent = useMutation(UNGRANT_AGENT);
+  const setProvider = useMutation(SET_PROVIDER);
+  const linkMcp = useMutation(LINK_MCP);
   const isSaving =
     create.isPending ||
     update.isPending ||
@@ -935,7 +1201,9 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
     saveLlm.isPending ||
     saveMcp.isPending ||
     grantAgent.isPending ||
-    ungrantAgent.isPending;
+    ungrantAgent.isPending ||
+    setProvider.isPending ||
+    linkMcp.isPending;
   const missing = missingFrom(workspace);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const runs = draft.maxConcurrentRuns.trim() === '' ? null : Number(draft.maxConcurrentRuns);
@@ -962,11 +1230,15 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
 
   // Each router's own selection, by the workspace's id, in a router the concept's write reached. mcp-router's
   // saveWorkspace replaces the whole workspace, so it is sent the shared fields and switch the concept just wrote.
-  const saveSelections = (written: WriteResult[], workspaceId: string) =>
+  // agent-router's comes last, as its MCP link lists the servers mcp-router has just been given.
+  const saveSelections = async (written: WriteResult[], workspaceId: string) => {
+    const routerProblems = await saveRouterPicks(written, workspaceId);
+    const agentProblems = isWrittenTo(written, 'AGENTS') ? await saveAgentRouter(written, workspaceId) : [];
+    return [...routerProblems, ...agentProblems];
+  };
+
+  const saveRouterPicks = (written: WriteResult[], workspaceId: string) =>
     Promise.all([
-      agentPick !== null && isWrittenTo(written, 'AGENTS')
-        ? attempt('AGENTS', () => saveAgentLinks(workspaceId, agentPick.agentIds))
-        : null,
       llmPick !== null && isWrittenTo(written, 'LLM')
         ? attempt('LLM', () =>
             saveLlm.mutate({
@@ -976,19 +1248,40 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
             }),
           )
         : null,
-      mcpPick !== null && isWrittenTo(written, 'MCP')
+      isMcpPickSaved && isWrittenTo(written, 'MCP')
         ? attempt('MCP', () =>
             saveMcp.mutate({
               input: {
                 id: workspaceId,
                 ...shared,
                 enabled: draft.mcpEnabled,
-                members: mcpMembersOf(mcpSelection.data?.workspace?.members ?? [], mcpPick.serverIds),
+                members: mcpMembersOf(mcpSelection.data?.workspace?.members ?? [], mcpServerIds),
               },
             }),
           )
         : null,
     ]);
+
+  // In agent-router, one step after another, each failure its own line: the provider for the workspace's llm-router
+  // endpoint, the link to its mcp-router endpoint, then the agents it may run. Each endpoint is linked once the
+  // workspace is in its router.
+  const saveAgentRouter = async (written: WriteResult[], workspaceId: string) => {
+    const provider = llmProviderOf(draft.slug);
+    const isProviderStored = providers.some((one) => one.name === provider?.name && one.baseUrl === provider?.baseUrl);
+    const providerProblem =
+      provider !== null && isProviderStored === false && isWrittenTo(written, 'LLM')
+        ? await attempt('AGENTS', () => setProvider.mutate(provider), 'LLM provider')
+        : null;
+    const url = mcpUrlOf(draft.slug);
+    const { action, key } = mcpLinkStep(mcpLink, url, mcpKey, isMcpOpen);
+    const linkProblem =
+      action === McpLinkAction.Link && isWrittenTo(written, 'MCP')
+        ? await attempt('AGENTS', () => linkMcp.mutate({ workspaceId, url, key }), 'MCP link')
+        : null;
+    const agentProblem =
+      agentPick === null ? null : await attempt('AGENTS', () => saveAgentLinks(workspaceId, agentPick.agentIds));
+    return [providerProblem, linkProblem, agentProblem];
+  };
 
   // agent-router links a workspace to each agent it may run: a link is made for each agent added, and deleted for each
   // taken out.
@@ -1024,6 +1317,7 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
         setAgentPick(null);
         setLlmPick(null);
         setMcpPick(null);
+        setMcpKey('');
         setIsCreated(true);
         return;
       }
@@ -1114,6 +1408,17 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
             selection={isIn(workspace, 'AGENTS') ? (agentSelection.data ?? null) : null}
             isLoading={agentSelection.isLoading}
             onValueChange={setAgentPick}
+            linksSlot={
+              <AgentLinks
+                slug={draft.slug}
+                savedSlug={workspace?.slug ?? ''}
+                link={mcpLink}
+                providers={providers}
+                isMcpOpen={isMcpOpen}
+                mcpKey={mcpKey}
+                onMcpKeyChange={setMcpKey}
+              />
+            }
           />
           <LlmPicker
             value={llmPick ?? llmPickOf(llmSelection.data?.workspace)}
@@ -1121,7 +1426,8 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
             onValueChange={setLlmPick}
           />
           <McpPicker
-            value={mcpPick ?? { serverIds: (mcpSelection.data?.workspace?.members ?? []).map((one) => one.serverId) }}
+            value={{ serverIds: mcpServerIds }}
+            isNew={isNew}
             isLoading={mcpSelection.isLoading}
             onValueChange={setMcpPick}
           />

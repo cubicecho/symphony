@@ -3,8 +3,8 @@
 An example package: one **Workspace** across the ai-router stack's three services, agent-router, llm-router and
 mcp-router. Each service keeps its own workspaces; this package treats the three as one entity stored under one
 shared UUID. A create lands in all three, the list shows where each workspace exists, and the form also chooses what
-the workspace uses in agent-router (the agents it may run, and its keys), llm-router (pools and providers) and
-mcp-router (MCP servers).
+the workspace uses in agent-router (the agents it may run, its keys, and its links to the workspace's tools and
+models), llm-router (pools and providers) and mcp-router (MCP servers).
 
 > **Status: it installs and works.** The concept validates, the three routers and the concept compose as one graph,
 > and `tests/packages/ai-workspace-example.test.ts` installs the package and creates and lists a workspace through
@@ -78,15 +78,30 @@ workspace's edit form, so saving again attaches it where it is missing instead o
   llm-router's own UI.
 - **mcp-router**'s `saveWorkspace` replaces the workspace with its whole member list, so the module sends the name,
   slug, description and switch the concept just wrote, and every kept server's member as stored, overrides and its own
-  switch included. Overrides are set in mcp-router's own UI.
+  switch included. Overrides are set in mcp-router's own UI. A new workspace starts with every server that is on
+  ticked, so it serves what the global set does until it is narrowed; an edit starts with what mcp-router holds.
 - **agent-router** links the workspace to each agent it may run: a link is made for each agent added and deleted for
   each taken out. Its section also shows where an OpenAI client calls them (agent-router's `publicUrl` + `/v1`, or
   "agent-router's address + /v1" when `AGENT_ROUTER_PUBLIC_URL` is unset), and the workspace's **keys**: each by name,
   the start of its secret, when it was made and when it ends, with **Revoke**. **Make key** takes a name and shows the
   secret `createWorkspaceKey` returns once, with a copy button; agent-router never serves it again. Keys need the
   workspace to be in agent-router, so a create that reached agent-router leaves the dialog open as the edit form.
-  agent-router's MCP link (`setWorkspaceMcp`) takes an mcp-router endpoint URL and key, so the form leaves it to
-  agent-router's own API.
+- **agent-router's links**, saved after the other routers' picks, one step after another, each failure its own line
+  (`agent-router: LLM provider: …`, `agent-router: MCP link: …`):
+  - **Models:** when the workspace is in llm-router and agent-router has no provider `llm-<slug>` at
+    `http://llm-router:3000/w/<slug>/v1`, `setProvider` makes it. That is llm-router's endpoint for the workspace,
+    limited to its members, allowed models and pools, so its agents can use models as `llm-<slug>/<model>`. A slug
+    that can't make a provider name is skipped with a note. After a slug change the old provider stays, as agents
+    may still use it.
+  - **Tools:** when the workspace is in mcp-router and agent-router's link is missing or points elsewhere,
+    `setWorkspaceMcp` links it to `http://mcp-router:3000/mcp/w/<slug>`. The section shows the link, the servers it
+    lists and whether a key is stored. mcp-router's /mcp takes no client without a key (unless `routerStatus.mcpOpen`),
+    so until agent-router stores one for the workspace the section asks for the **mcp-router API key**: paste the
+    stack's `MCP_ROUTER_API_KEY`. agent-router stores it for this workspace (it needs `AGENT_ROUTER_SECRET_KEY`) and
+    never shows it again; later saves leave it out and keep it. Left empty, the save skips the link and says the tools
+    aren't linked yet.
+  - Both addresses are the routers' names inside the ai-router stack, where agent-router reaches them; another setup
+    changes `MCP_ROUTER_URL` and `LLM_ROUTER_URL` in the module.
 
 ## Setting up what the pickers choose from
 
@@ -115,8 +130,10 @@ The workspace form's pickers choose from what each router already has, so the pa
 agent-router's `/v1` is OpenAI-compatible, so a client such as min-agent can call a workspace's agents:
 
 1. In **Agents**, press **Link llm-router**: it makes llm-router agent-router's provider at `http://llm-router:3000/v1`, its address inside the ai-router stack (**Other address…** for another). Then add an agent whose model is one of its models.
-2. In **AI workspaces**, create or edit a workspace, pick the agent under agent-router, save, then **Make key** and
-   copy the key.
+2. In **AI workspaces**, create or edit a workspace, pick its servers under mcp-router and the agent under
+   agent-router. The first time, paste the stack's `MCP_ROUTER_API_KEY` into **mcp-router API key**. Save: the
+   workspace's tools (its mcp-router endpoint) and models (`llm-<slug>/<model>`) are linked in agent-router. Then
+   **Make key** and copy the key.
 3. Point the client at it:
 
    | Setting  | Value                                                                                        |
