@@ -15,9 +15,9 @@ beforeAll(async () => {
     .insert(upstreams)
     .values({ name: 'shop', url: 'http://x.test/graphql' })
     .returning();
-  const [module] = await opened.db.insert(modules).values({ name: 'Orders', source: 'x', status: 'READY' }).returning();
+  const [module] = await opened.db.insert(modules).values({ slug: 'orders', name: 'Orders', source: 'x', status: 'READY' }).returning();
   moduleId = module?.id ?? '';
-  await opened.db.insert(moduleUpstreams).values({ moduleId, upstreamId: upstream?.id ?? '', position: 0 });
+  await opened.db.insert(moduleUpstreams).values({ moduleId, upstreamId: upstream?.id ?? '', position: 0, alias: 'shop' });
 });
 afterAll(() => opened.close());
 

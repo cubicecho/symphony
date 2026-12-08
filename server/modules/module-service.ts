@@ -5,6 +5,7 @@ import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { MODULE_DEFAULTS, type ModuleSettings } from '../core/defaults.ts';
+import { freeSlug, slugOf } from '../core/slug.ts';
 import {
   type ModuleRecord,
   type ModuleService,
@@ -136,14 +137,14 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
    * @param refs - The upstreams' ids or names, the default first.
    * @param source - The TSX.
    * @param fileName - Its name in stack traces.
-   * @returns The upstreams' ids, in order, and the compile.
+   * @returns The upstreams, in order, and the compile.
    * @throws NOT_FOUND for an unknown upstream, BAD_USER_INPUT for bad upstreams or an over-long source.
    */
   const compileFor = async (
     refs: readonly string[],
     source: string,
     fileName: string,
-  ): Promise<{ upstreamIds: string[]; compile: CompileResult }> => {
+  ): Promise<{ upstreams: Upstream[]; compile: CompileResult }> => {
     if (source.length > settings.maxSourceChars) {
       throw badInput(
         `A module's source is at most ${settings.maxSourceChars} characters; this one is ${source.length}.`,
@@ -151,7 +152,21 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
     }
     const upstreams = await resolveUpstreams(refs);
     const compile = await compileAgainst(upstreams.map(toCompileUpstream), source, fileName);
-    return { upstreamIds: upstreams.map((upstream) => upstream.id), compile };
+    return { upstreams, compile };
+  };
+
+  /**
+   * Finds a free slug for a new module.
+   *
+   * @param name - The module's name.
+   * @returns The name's slug, suffixed when it is taken.
+   */
+  const newSlug = async (name: string): Promise<string> => {
+    const rows = await db.select({ slug: modules.slug }).from(modules);
+    return freeSlug(
+      slugOf(name, 'module'),
+      new Set(rows.map((row) => row.slug)),
+    );
   };
 
   /**
@@ -258,7 +273,9 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
         throw notFound(`There is no module ${input.id}. Leave id out to create a new one.`);
       }
       const fileName = existing?.id ?? name.replace(/[^A-Za-z0-9_-]+/g, '-');
-      const { upstreamIds, compile } = await compileFor(input.upstreams, input.source, fileName);
+      const { upstreams, compile } = await compileFor(input.upstreams, input.source, fileName);
+      const upstreamIds = upstreams.map((upstream) => upstream.id);
+      const slug = existing?.slug ?? (await newSlug(name));
       const values = {
         name,
         description: input.description?.trim() ?? existing?.description ?? '',
@@ -270,7 +287,10 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
       const row = await db.transaction(async (tx) => {
         const [written] =
           existing === undefined
-            ? await tx.insert(modules).values(values).returning()
+            ? await tx
+                .insert(modules)
+                .values({ ...values, slug })
+                .returning()
             : await tx
                 .update(modules)
                 .set({ ...values, version: existing.version + 1 })
@@ -282,7 +302,14 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
         await tx.delete(moduleUpstreams).where(eq(moduleUpstreams.moduleId, written.id));
         await tx
           .insert(moduleUpstreams)
-          .values(upstreamIds.map((upstreamId, position) => ({ moduleId: written.id, upstreamId, position })));
+          .values(
+            upstreams.map((upstream, position) => ({
+              moduleId: written.id,
+              upstreamId: upstream.id,
+              position,
+              alias: upstream.name,
+            })),
+          );
         return written;
       });
       console.log(`[modules] saved ${row.name} v${row.version}: ${row.status}`);

@@ -64,11 +64,41 @@ export const upstreamSchemas = pgTable('upstream_schemas', {
   fetchedAt: moment('fetched_at').notNull().defaultNow(),
 });
 
+/**
+ * A package installed from a git repository or a local directory: its manifest, where it came from and which upstream
+ * each of its slots is bound to. The modules, pages, graphs and concepts it made carry its id (server/packages/).
+ */
+export const packages = pgTable('packages', {
+  id: id(),
+  name: text('name').notNull().unique(),
+  version: text('version').notNull(),
+  /** Where it was installed from, as given: a git URL with an optional path, or `file:<dir>`. */
+  source: text('source').notNull(),
+  /** The ref asked for (a branch, tag or commit); null for a local directory. */
+  ref: text('ref'),
+  /** The commit the ref resolved to when it was installed; null for a local directory. */
+  commit: text('commit'),
+  manifest: jsonb('manifest').notNull(),
+  /** Each slot's bound upstream, by slot key: `{ [slot]: upstreamId }`. */
+  bindings: jsonb('bindings').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+  ...timestamps(),
+});
+
+/** The columns that mark an entity as made by a package: the package, and the entity's key in its manifest. */
+function packageColumns() {
+  return {
+    packageId: uuid('package_id').references(() => packages.id, { onDelete: 'set null' }),
+    packageKey: text('package_key'),
+  };
+}
+
 /** A UI module: one TSX file over one or more upstreams (`module_upstreams`), and what its last compile made of it. */
 export const modules = pgTable(
   'modules',
   {
     id: id(),
+    /** Unique and stable, so a module can be saved again by it instead of by id. */
+    slug: text('slug').notNull().unique(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
     source: text('source').notNull(),
@@ -79,9 +109,15 @@ export const modules = pgTable(
     errors: jsonb('errors').$type<StoredCompileError[]>().notNull().default(sql`'[]'::jsonb`),
     /** Goes up by one on every save, so the browser's copy of the code can be cached by version. */
     version: integer('version').notNull().default(1),
+    ...packageColumns(),
+    /** sha256 of the source a package installed, so a later local edit can be told apart from it. */
+    packageSourceHash: text('package_source_hash'),
     ...timestamps(),
   },
-  (table) => [check('ck_modules_status', sql`${table.status} in ('READY', 'FAILED')`)],
+  (table) => [
+    check('ck_modules_status', sql`${table.status} in ('READY', 'FAILED')`),
+    unique('uq_modules_package_key').on(table.packageId, table.packageKey),
+  ],
 );
 
 /** The upstreams a module reads, in order: position 0 is the default, which a plain `gql` document goes to. */
@@ -97,9 +133,15 @@ export const moduleUpstreams = pgTable(
      */
     upstreamId: uuid('upstream_id').notNull(),
     position: integer('position').notNull(),
+    /**
+     * The name the module's source calls this upstream by, in `gql.from('<alias>')`. Defaults to the upstream's name
+     * when the module is saved, and stays put when the upstream is renamed.
+     */
+    alias: text('alias').notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.moduleId, table.upstreamId] }),
+    unique('uq_module_upstreams_alias').on(table.moduleId, table.alias),
     index('ix_module_upstreams_upstream').on(table.upstreamId),
   ],
 );
@@ -108,11 +150,16 @@ export const moduleUpstreams = pgTable(
  * A graph: some of the upstreams, composed with their own concepts into one API. The unified API is composed from
  * the graphs, oldest first, and the upstreams in none of them.
  */
-export const graphs = pgTable('graphs', {
-  id: id(),
-  name: text('name').notNull().unique(),
-  createdAt: moment('created_at').notNull().defaultNow(),
-});
+export const graphs = pgTable(
+  'graphs',
+  {
+    id: id(),
+    name: text('name').notNull().unique(),
+    ...packageColumns(),
+    createdAt: moment('created_at').notNull().defaultNow(),
+  },
+  (table) => [unique('uq_graphs_package_key').on(table.packageId, table.packageKey)],
+);
 
 /** The upstreams in each graph. One upstream may be in several. */
 export const graphUpstreams = pgTable(
@@ -144,9 +191,13 @@ export const concepts = pgTable(
       .references(() => graphs.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     definition: jsonb('definition').notNull(),
+    ...packageColumns(),
     ...timestamps(),
   },
-  (table) => [unique('uq_concepts_graph_name').on(table.graphId, table.name)],
+  (table) => [
+    unique('uq_concepts_graph_name').on(table.graphId, table.name),
+    unique('uq_concepts_package_key').on(table.packageId, table.packageKey),
+  ],
 );
 
 /**
@@ -171,12 +222,17 @@ export const wiringOverrides = pgTable(
 );
 
 /** A page of modules. */
-export const pages = pgTable('pages', {
-  slug: text('slug').primaryKey(),
-  title: text('title').notNull(),
-  position: integer('position').notNull(),
-  createdAt: moment('created_at').notNull().defaultNow(),
-});
+export const pages = pgTable(
+  'pages',
+  {
+    slug: text('slug').primaryKey(),
+    title: text('title').notNull(),
+    position: integer('position').notNull(),
+    ...packageColumns(),
+    createdAt: moment('created_at').notNull().defaultNow(),
+  },
+  (table) => [unique('uq_pages_package_key').on(table.packageId, table.packageKey)],
+);
 
 /** A module placed on a page. */
 export const items = pgTable(

@@ -5,6 +5,7 @@ import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, eq } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { LAYOUT_DEFAULTS, type LayoutSettings } from '../core/defaults.ts';
+import { freeSlug, slugOf } from '../core/slug.ts';
 import { HOME_SLUG, type Page, type PageService } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
 import { items, modules, pages } from '../db/schema.ts';
@@ -15,21 +16,6 @@ const MAX_TITLE_CHARS = 60;
 const MOVE_OFFSETS = [-1, 1];
 
 type ItemRow = typeof items.$inferSelect;
-
-/**
- * Makes a slug from a title.
- *
- * @param title - The page's title.
- * @returns Lower-case words joined by dashes, or `page` when nothing is left.
- */
-function slugOf(title: string): string {
-  const slug = title
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return slug === '' ? 'page' : slug;
-}
 
 /**
  * Builds the page service.
@@ -150,11 +136,7 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
       await ensureHome();
       const existing = await db.select({ slug: pages.slug }).from(pages);
       const taken = new Set(existing.map((row) => row.slug));
-      const base = slugOf(clean);
-      let slug = base;
-      for (let suffix = 2; taken.has(slug); suffix++) {
-        slug = `${base}-${suffix}`;
-      }
+      const slug = freeSlug(slugOf(clean, 'page'), taken);
       await db.insert(pages).values({ slug, title: clean, position: existing.length });
       return requirePage(slug);
     },
