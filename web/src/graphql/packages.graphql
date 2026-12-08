@@ -10,6 +10,7 @@ fragment PackageFields on Package {
   updatedAt
   bindings {
     slot
+    upstreamId
     upstream {
       id
       name
@@ -26,6 +27,7 @@ fragment PackagePlanFields on PackagePlan {
   commit
   installedVersion
   installedCommit
+  installedRef
   canApply
   problems
   slots {
@@ -36,6 +38,7 @@ fragment PackagePlanFields on PackagePlan {
       id
       name
     }
+    bindingSource
     missing
     problems
     warnings
@@ -111,6 +114,8 @@ mutation UninstallPackage($name: String!) {
 
 mutation ExportPackage($input: ExportPackageInput!) {
   exportPackage(input: $input) {
+    name
+    version
     files {
       path
     }

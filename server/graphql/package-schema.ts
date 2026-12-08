@@ -2,7 +2,7 @@
 // one. Kept apart from type-defs.ts and merged into the schema by buildSchema.
 import type { PackageRecord, Services } from '../core/services.ts';
 import type { ExportInput } from '../packages/export.ts';
-import { PackageAction, PackageEntityKind } from '../packages/plan.ts';
+import { PackageAction, PackageBindingSource, PackageEntityKind } from '../packages/plan.ts';
 import { type PlanSlot, summarizePlan } from '../packages/summary.ts';
 
 /** The package types, and their fields on Query and Mutation. */
@@ -31,6 +31,8 @@ export const PACKAGE_TYPE_DEFS = /* GraphQL */ `
   "A slot of an installed package and the upstream it is bound to."
   type PackageBinding {
     slot: String!
+    "The id of the upstream it was bound to, kept when that upstream is gone."
+    upstreamId: ID!
     "Null when the upstream is gone."
     upstream: Upstream
   }
@@ -52,6 +54,20 @@ export const PACKAGE_TYPE_DEFS = /* GraphQL */ `
     DELETE
   }
 
+  "How the planner picked a slot's upstream, in the order it tries them."
+  enum PackageBindingSource {
+    "The binding asked for."
+    GIVEN
+    "The binding the installed package has."
+    STORED
+    "Guessed: an upstream named as the slot's suggestion."
+    SUGGESTED
+    "Guessed: an upstream named as the slot's key."
+    SLOT_NAME
+    "Not bound."
+    NONE
+  }
+
   "What a package suggests binding a slot to. Header names only: a package never carries a credential."
   type PackageSlotSuggestion {
     name: String
@@ -68,6 +84,8 @@ export const PACKAGE_TYPE_DEFS = /* GraphQL */ `
     requires: [String!]!
     "Null when it is not bound."
     upstream: Upstream
+    "How the upstream was picked."
+    bindingSource: PackageBindingSource!
     "The required coordinates the bound upstream's schema lacks."
     missing: [String!]!
     "What blocks the install."
@@ -102,6 +120,8 @@ export const PACKAGE_TYPE_DEFS = /* GraphQL */ `
     "Null for a first install."
     installedVersion: String
     installedCommit: String
+    "The ref the installed package was fetched at; null for a first install or a local directory."
+    installedRef: String
     "True when nothing in problems blocks it."
     canApply: Boolean!
     slots: [PackageSlotPlan!]!
@@ -125,6 +145,10 @@ export const PACKAGE_TYPE_DEFS = /* GraphQL */ `
 
   "An exported package."
   type PackageExport {
+    "The package's name, as its manifest has it."
+    name: String!
+    "Its version, as its manifest has it."
+    version: String!
     manifest: JSON!
     files: [PackageFile!]!
     "The files as a .tar.gz under <name>/, base64-encoded, for a download."
@@ -196,6 +220,13 @@ const ACTIONS = {
   UPDATE: PackageAction.Update,
   UNCHANGED: PackageAction.Unchanged,
   DELETE: PackageAction.Delete,
+};
+const BINDING_SOURCES = {
+  GIVEN: PackageBindingSource.Given,
+  STORED: PackageBindingSource.Stored,
+  SUGGESTED: PackageBindingSource.Suggested,
+  SLOT_NAME: PackageBindingSource.SlotName,
+  NONE: PackageBindingSource.None,
 };
 
 /**
@@ -274,6 +305,8 @@ function packageResolvers() {
         };
         const exported = await ctx.packages.export(input);
         return {
+          name: exported.manifest.name,
+          version: exported.manifest.version,
           manifest: exported.manifest,
           files: exported.files,
           archiveBase64: exported.archive.toString('base64'),
@@ -282,6 +315,7 @@ function packageResolvers() {
     },
     PackageEntityKind: ENTITY_KINDS,
     PackageAction: ACTIONS,
+    PackageBindingSource: BINDING_SOURCES,
     Package: {
       bindings: (record: PackageRecord) =>
         Object.entries(record.bindings).map(([slot, upstreamId]) => ({ slot, upstreamId })),

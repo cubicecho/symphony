@@ -6,8 +6,10 @@ import { ListItem } from '@/components/list-item';
 import { Section } from '@/components/section';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Plus } from '@/components/ui/icons';
 import type { Upstream } from '@/upstreams/use-upstreams';
-import { groupChanges, shortCommit } from './package-plan.ts';
+import { bindingSourceNote, canCreateSuggested, groupChanges, isGuessedBinding, shortCommit } from './package-plan.ts';
 import type { PackageChange, PackagePlan, PackageSlotPlan } from './use-packages.ts';
 
 /** How each action of a plan is badged on its change's row. */
@@ -24,12 +26,14 @@ interface PlanViewProps {
   upstreams: readonly Upstream[];
   /** Binds a slot to an upstream, by its id; the caller plans again. */
   onBind: (slot: string, upstreamId: string) => void;
+  /** Opens the upstream dialog filled from an unbound slot's suggestion; the caller binds the slot once it is saved. */
+  onCreateUpstream: (slot: PackageSlotPlan) => void;
   /** A new plan is being fetched for the latest choices. */
   isPlanning: boolean;
 }
 
 /** What installing or updating a package would do: what it is, its slots and their bindings, and every change. */
-export function PlanView({ plan, upstreams, onBind, isPlanning }: PlanViewProps) {
+export function PlanView({ plan, upstreams, onBind, onCreateUpstream, isPlanning }: PlanViewProps) {
   const groups = groupChanges(plan.changes);
   return (
     <div className="grid gap-4" aria-busy={isPlanning}>
@@ -51,6 +55,7 @@ export function PlanView({ plan, upstreams, onBind, isPlanning }: PlanViewProps)
                   upstreams={upstreams}
                   disabled={isPlanning}
                   onBind={(upstreamId) => onBind(slot.key, upstreamId)}
+                  onCreateUpstream={() => onCreateUpstream(slot)}
                 />
               ))}
             </div>
@@ -105,11 +110,16 @@ interface SlotBindingProps {
   upstreams: readonly Upstream[];
   disabled: boolean;
   onBind: (upstreamId: string) => void;
+  onCreateUpstream: () => void;
 }
 
-/** One slot: a select of upstreams, what it needs and lacks, and what the package suggests adding. */
-function SlotBinding({ slot, upstreams, disabled, onBind }: SlotBindingProps) {
+/**
+ * One slot: a select of upstreams, how the bound one was picked, what it needs and lacks, and what the package
+ * suggests adding.
+ */
+function SlotBinding({ slot, upstreams, disabled, onBind, onCreateUpstream }: SlotBindingProps) {
   const hasTrouble = slot.upstream === null || slot.problems.length > 0;
+  const sourceNote = bindingSourceNote(slot.bindingSource);
   return (
     <div className="grid gap-2">
       <FormField
@@ -128,6 +138,11 @@ function SlotBinding({ slot, upstreams, disabled, onBind }: SlotBindingProps) {
           />
         }
       />
+      {sourceNote === null ? null : (
+        <p className={isGuessedBinding(slot.bindingSource) ? 'text-warning text-xs' : 'text-foreground/60 text-xs'}>
+          {sourceNote}
+        </p>
+      )}
       {slot.requires.length === 0 ? null : (
         <p className="text-foreground/60 text-xs">
           Needs <Coordinates coordinates={slot.requires} />
@@ -142,29 +157,58 @@ function SlotBinding({ slot, upstreams, disabled, onBind }: SlotBindingProps) {
         <Alert variant="destructive" title="Can't bind" description={<Lines lines={slot.problems} />} />
       )}
       {slot.warnings.length === 0 ? null : <Alert variant="warning" description={<Lines lines={slot.warnings} />} />}
-      {hasTrouble && slot.suggest !== null ? <Suggestion suggest={slot.suggest} /> : null}
+      {hasTrouble && slot.suggest !== null ? (
+        <Suggestion
+          suggest={slot.suggest}
+          onCreate={canCreateSuggested(slot) ? onCreateUpstream : undefined}
+          disabled={disabled}
+        />
+      ) : null}
     </div>
   );
 }
 
+interface SuggestionProps {
+  suggest: NonNullable<PackageSlotPlan['suggest']>;
+  /** Opens the upstream dialog filled from the suggestion; left out for a slot that is bound. */
+  onCreate?: (() => void) | undefined;
+  disabled: boolean;
+}
+
 /** What a package suggests binding a slot to, and where to add it when nothing fits. */
-function Suggestion({ suggest }: { suggest: NonNullable<PackageSlotPlan['suggest']> }) {
+function Suggestion({ suggest, onCreate, disabled }: SuggestionProps) {
   const headers = suggest.headers.join(', ');
   return (
     <Alert
       variant="info"
       title={`Suggested: ${suggest.name ?? 'an upstream'}`}
+      actionSlot={
+        onCreate === undefined ? undefined : (
+          <Button
+            size="sm"
+            variant="outline"
+            iconSlot={<Plus />}
+            content="Create upstream"
+            disabled={disabled}
+            onClick={onCreate}
+          />
+        )
+      }
       description={
         <>
           {suggest.url === null ? null : <span className="block break-all font-mono text-xs">{suggest.url}</span>}
           {headers === '' ? null : <span className="block">Headers it needs: {headers}</span>}
-          <span className="block">
-            If none of yours fits, add it on the{' '}
-            <Link to="/upstreams" className="underline">
-              Upstreams page
-            </Link>
-            , then preview again.
-          </span>
+          {onCreate === undefined ? (
+            <span className="block">
+              If none of yours fits, add it on the{' '}
+              <Link to="/upstreams" className="underline">
+                Upstreams page
+              </Link>
+              , then preview again.
+            </span>
+          ) : (
+            <span className="block">If none of yours fits, create it from the suggestion and type its secrets.</span>
+          )}
         </>
       }
     />

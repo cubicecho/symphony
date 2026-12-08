@@ -15,9 +15,10 @@ import { useExportChoices, useExportPackage } from './use-packages.ts';
 /** A package's name, as the server takes it. */
 const PACKAGE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** What an export made: its name for the download, its files, and the archive. */
+/** What an export made: its name and version for the download, its files, and the archive. */
 interface Exported {
   name: string;
+  version: string;
   paths: string[];
   archiveBase64: string;
 }
@@ -75,17 +76,21 @@ export function ExportDialog({ open, onOpenChange }: ExportDialogProps) {
     defaultValues: EMPTY_EXPORT,
     onSubmit: async ({ value }) => {
       setServerError(undefined);
-      const name = value.name.trim();
       try {
         const result = await exportPackage.mutateAsync({
-          name,
+          name: value.name.trim(),
           version: optional(value.version),
           description: optional(value.description),
           modules: value.modules,
           pages: value.pages,
           concepts: value.concepts,
         });
-        setExported({ name, paths: result.files.map((file) => file.path), archiveBase64: result.archiveBase64 });
+        setExported({
+          name: result.name,
+          version: result.version,
+          paths: result.files.map((file) => file.path),
+          archiveBase64: result.archiveBase64,
+        });
       } catch (error) {
         setServerError(messageOf(error) ?? 'Nothing was exported. Try again.');
       }
@@ -184,7 +189,7 @@ export function ExportDialog({ open, onOpenChange }: ExportDialogProps) {
 
 /** The files an export wrote, and the archive to download. */
 function ExportedFiles({ exported }: { exported: Exported }) {
-  const filename = archiveFileName(exported.name);
+  const filename = archiveFileName(exported);
   return (
     <Section
       level={3}
