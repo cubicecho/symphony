@@ -2,14 +2,14 @@
 // graphs → concepts → modules → pages, each through its service's write with the package as owner. The plan has
 // already checked and compiled everything. The events the services would send are returned for the caller to send
 // once the transaction has committed.
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { GraphChange, type GraphEvent, type SourcesChange } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
-import { concepts, graphs, modules, packages, pages } from '../db/schema.ts';
-import { writeConcept } from '../gateway/concept-service.ts';
-import { writeGraph } from '../gateway/graph-service.ts';
-import { writeModule } from '../modules/module-service.ts';
-import { replaceItems, writePage } from '../pages/page-service.ts';
+import { packages } from '../db/schema.ts';
+import { removeConcept, writeConcept } from '../gateway/concept-service.ts';
+import { removeGraph, writeGraph } from '../gateway/graph-service.ts';
+import { removeModule, writeModule } from '../modules/module-service.ts';
+import { removePage, replaceItems, writePage } from '../pages/page-service.ts';
 import {
   type InstalledPackage,
   type OwnedRows,
@@ -30,8 +30,16 @@ export interface AppliedChanges {
   conceptChanges: SourcesChange[];
 }
 
+/** Each kind's removal, through its service's write. */
+const REMOVERS: Readonly<Record<PackageEntityKind, (db: Database, id: string) => Promise<boolean>>> = {
+  [PackageEntityKind.Page]: removePage,
+  [PackageEntityKind.Module]: removeModule,
+  [PackageEntityKind.Concept]: removeConcept,
+  [PackageEntityKind.Graph]: removeGraph,
+};
+
 /**
- * Removes what a package made, pages first and graphs last.
+ * Removes what a package made, in the plan's order: pages first and graphs last.
  *
  * @param tx - The transaction open on the database.
  * @param removals - What to remove.
@@ -43,23 +51,12 @@ async function remove(
   removals: readonly PlannedRemoval[],
   owned: Pick<OwnedRows, 'concepts'>,
 ): Promise<Pick<AppliedChanges, 'graphEvents' | 'conceptChanges'>> {
+  for (const removal of removals) {
+    await REMOVERS[removal.kind](tx, removal.id);
+  }
   const idsOf = (kind: PackageEntityKind) => removals.filter((one) => one.kind === kind).map((one) => one.id);
-  const pageSlugs = idsOf(PackageEntityKind.Page);
-  const moduleIds = idsOf(PackageEntityKind.Module);
   const conceptIds = idsOf(PackageEntityKind.Concept);
   const graphIds = idsOf(PackageEntityKind.Graph);
-  if (pageSlugs.length > 0) {
-    await tx.delete(pages).where(inArray(pages.slug, pageSlugs));
-  }
-  if (moduleIds.length > 0) {
-    await tx.delete(modules).where(inArray(modules.id, moduleIds));
-  }
-  if (conceptIds.length > 0) {
-    await tx.delete(concepts).where(inArray(concepts.id, conceptIds));
-  }
-  if (graphIds.length > 0) {
-    await tx.delete(graphs).where(inArray(graphs.id, graphIds));
-  }
   const graphEvents = removals
     .filter((one) => one.kind === PackageEntityKind.Graph)
     .map((one) => ({ change: GraphChange.Removed, id: one.id, name: one.name, previousName: one.name }));
