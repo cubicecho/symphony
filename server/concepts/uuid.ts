@@ -1,5 +1,5 @@
 // Symphony's id for a concept entity: one UUID, the same value in every member upstream.
-import { randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { badInput } from '@cubicecho/server-kit/graphql';
 
 /** A UUID in its canonical text form, in either case: 8-4-4-4-12 hex digits. */
@@ -32,11 +32,28 @@ export function normalizeUuid(value: string): string {
   return value.toLowerCase();
 }
 
+/** A UUID's length in bytes. */
+const UUID_BYTES = 16;
+/** The bytes of a version 7 UUID that hold its millisecond timestamp, big-endian. */
+const TIMESTAMP_BYTES = 6;
+
 /**
- * Mints the id of a new concept entity.
+ * Mints the id of a new concept entity: a version 7 UUID, like the `uuidv7()` ids cubicecho servers store, so ids
+ * sort by when they were made.
  *
- * @returns A random (version 4) UUID, lower-cased.
+ * @param [now] - The time to stamp it with, in milliseconds since the epoch. Default: now.
+ * @returns A version 7 UUID, lower-cased.
  */
-export function mintUuid(): string {
-  return randomUUID();
+export function mintUuid(now = Date.now()): string {
+  const bytes = randomBytes(UUID_BYTES);
+  let time = now;
+  for (let index = TIMESTAMP_BYTES - 1; index >= 0; index--) {
+    bytes[index] = time % 256;
+    time = Math.floor(time / 256);
+  }
+  // Version 7 in the high nibble of byte 6; the RFC 9562 variant (10xx) in byte 8.
+  bytes[6] = 0x70 | (bytes[6] & 0x0f);
+  bytes[8] = 0x80 | (bytes[8] & 0x3f);
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
