@@ -154,8 +154,19 @@ describe.each(BOTH_ERAS)('/mcp, %s era', (_era, connectEra) => {
         'set_wiring_override',
         'clear_wiring_override',
         'get_unified_status',
+        'plan_package',
+        'install_package',
+        'update_package',
+        'uninstall_package',
+        'list_packages',
+        'export_package',
       ]),
     );
+  });
+
+  it('lists no packages on an instance without any', async () => {
+    const text = textOf(await client.callTool({ name: 'list_packages', arguments: {} }));
+    expect(JSON.parse(text)).toEqual([]);
   });
 
   it('lists upstreams without their headers', async () => {

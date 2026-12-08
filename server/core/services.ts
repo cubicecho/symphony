@@ -10,6 +10,9 @@ import type { FieldConflict } from '../gateway/field-conflicts.ts';
 import type { Source } from '../gateway/sources.ts';
 import type { EffectiveWiring, WiringProblem } from '../gateway/wiring.ts';
 import type { CompileResult } from '../modules/compile-result.ts';
+import type { ExportedPackage, ExportInput } from '../packages/export.ts';
+import type { Manifest } from '../packages/manifest.ts';
+import type { PackagePlan } from '../packages/plan.ts';
 
 /** An upstream's cached schema. */
 export interface CachedSchema {
@@ -769,6 +772,84 @@ export interface LanUpstreamService {
   add(input: AddDiscoveredUpstreamInput): Promise<Upstream>;
 }
 
+/** An installed package. */
+export interface PackageRecord {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  /** Where it was installed from, as given. */
+  source: string;
+  /** The ref asked for; null for a local directory. */
+  ref: string | null;
+  /** The commit it resolved to; null for a local directory. */
+  commit: string | null;
+  manifest: Manifest;
+  /** Each slot's bound upstream id, by slot key. */
+  bindings: Record<string, string>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** What planning or installing a package takes. */
+export interface PackageSourceInput {
+  /** `file:<dir>`, a github.com URL or `github:<owner>/<repo>[/<path>]@<ref>`; to plan, also an installed package's name. */
+  source: string;
+  /** A branch, tag or commit, over any the source names. */
+  ref?: string | null;
+  /** Slot key to an upstream id or name. A slot left out keeps its binding, or binds to an upstream its suggestion names. */
+  bindings?: Readonly<Record<string, string>>;
+}
+
+/** What an install or update did. */
+export interface AppliedPackage {
+  package: PackageRecord;
+  /** The plan it applied. */
+  plan: PackagePlan;
+}
+
+/** Installs, updates and removes packages, and exports what was built here as one. */
+export interface PackageService {
+  /** Every installed package, by name. */
+  list(): Promise<PackageRecord[]>;
+  find(name: string): Promise<PackageRecord | null>;
+  /**
+   * Fetches a package and works out what installing it would do, without writing anything.
+   *
+   * @throws BAD_USER_INPUT for a bad source or package, UPSTREAM_FAILED when GitHub can't be reached.
+   */
+  plan(input: PackageSourceInput): Promise<PackagePlan>;
+  /**
+   * Installs a package, or updates the installed one with its name.
+   *
+   * @throws As `plan`, and BAD_USER_INPUT with `extensions.problems` (string[]) when the plan has problems.
+   */
+  install(input: PackageSourceInput): Promise<AppliedPackage>;
+  /**
+   * Updates an installed package from where it was installed, at its ref or a new one.
+   *
+   * @throws NOT_FOUND, and as `install`.
+   */
+  update(input: {
+    name: string;
+    ref?: string | null;
+    bindings?: Readonly<Record<string, string>>;
+  }): Promise<AppliedPackage>;
+  /**
+   * Removes a package and everything it made.
+   *
+   * @returns False when there was no such package.
+   * @throws CONFLICT while modules from outside it are written against one of its graphs.
+   */
+  uninstall(name: string): Promise<boolean>;
+  /**
+   * Exports modules, concepts and pages as a package.
+   *
+   * @throws NOT_FOUND, BAD_USER_INPUT.
+   */
+  export(input: ExportInput): Promise<ExportedPackage>;
+}
+
 export interface Services {
   upstreams: UpstreamService;
   lanUpstreams: LanUpstreamService;
@@ -780,4 +861,5 @@ export interface Services {
   conceptProposals: ConceptProposalService;
   wiring: WiringService;
   unified: UnifiedService;
+  packages: PackageService;
 }

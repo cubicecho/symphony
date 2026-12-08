@@ -86,10 +86,21 @@ under **Upstreams → On your network**:
 Advertising and discovery share one mDNS socket. Anything on the LAN can advertise, so add only what you recognise:
 the same trust Symphony already places in the network it listens on.
 
+## Packages
+
+A package is a directory in a git repository with modules, concepts and pages that Symphony installs against your
+own upstreams. Its upstreams are **slots** you bind at install, and its modules call them by the slot's name, so one
+package works on any instance. Install from `https://github.com/<owner>/<repo>/tree/<ref>/<path>` (pinned to the
+commit the ref resolves to), plan first to see what it would create, change or delete, and update or uninstall it
+later; or export what you built here as one. **A package's modules run in your page**, so install only code you trust.
+The format, binding and update rules are in [docs/packages.md](docs/packages.md). A private repository needs
+`SYMPHONY_GITHUB_TOKEN`.
+
 ## Trust model (Phase 1)
 
 - **Single operator, self-hosted.** The web UI, the admin API at `/graphql`, the unified API at `/unified/graphql` and the graphs under `/unified/` have no sign-in. Only `/mcp` takes a key. Run Symphony on a network you trust.
 - **Modules run in the page itself.** There is no iframe sandbox. The compiler only allows the imports listed in the contract, but module code can do anything page script can.
+- **Packages run in the page too**, and anyone who can reach `/graphql` or `/mcp` can install one. Sign-in will gate it.
 - **Header secrets.** Header values may say `${env:SYMPHONY_UPSTREAM_…}`. The reference is stored, and the value is filled in only when a request goes out. Only variables named `SYMPHONY_UPSTREAM_…` can be read, and never Symphony's own settings (`SYMPHONY_MCP_KEY`, `SYMPHONY_SECRET_KEY`, `DATABASE_URL`), because whoever can edit an upstream chooses where its headers go.
 
 ## Upgrading from Symphony 4
@@ -129,6 +140,7 @@ server/   Express + graphql-yoga + drizzle on Postgres 18 (DATABASE_URL). PGlite
   upstreams/  introspection, OpenAPI upstreams, schema cache, proxy, header secrets
   modules/    compile pipeline (babel parse → import allowlist → gql validation → esbuild) and storage
   pages/      pages and placed items
+  packages/   installable packages: manifest, GitHub and local fetch, plan, apply, export (docs/packages.md)
   concepts/   concepts as data: validation, the generated concept subgraph and its engine
   gateway/    the graphs and the unified API: graph, concept and wiring storage, field conflicts, name clashes,
               composition, and the hot-swapped gateways under /unified (docs/spike-gateway.md, "Graphs")
@@ -137,7 +149,7 @@ server/   Express + graphql-yoga + drizzle on Postgres 18 (DATABASE_URL). PGlite
               upstreams (@cubicecho/graphql-mdns-discovery)
   catalog/    cubeui component catalogue and docs (synced by `npm run catalog:sync`)
 web/      Vite + React + TanStack Router/Query + cubeui; web/src/modules is the module runtime and loader
-docs/     module-contract.md
+docs/     module-contract.md, packages.md
 tests/    Vitest; tests/fixtures/upstream.ts is the sample API
 ```
 

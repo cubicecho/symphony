@@ -297,6 +297,15 @@ export function createFakeServices(
         lastError: null,
       }),
     },
+    packages: {
+      list: async () => [],
+      find: async () => null,
+      plan: unused,
+      install: unused,
+      update: unused,
+      uninstall: async () => false,
+      export: unused,
+    },
   };
   return { services, calls };
 }
