@@ -3,8 +3,10 @@ import { createMcpServer, type McpServerFactory } from '@cubicecho/mcp-host';
 import type { Services } from '../core/services.ts';
 import { registerComponentTools } from './component-tools.ts';
 import { registerModuleTools } from './module-tools.ts';
+import { registerPageTools } from './page-tools.ts';
 import { registerProposalTools } from './proposal-tools.ts';
 import { registerResources } from './resources.ts';
+import { registerSetupTools } from './setup-tools.ts';
 import { registerUnifiedTools } from './unified-tools.ts';
 import { registerUpstreamTools } from './upstream-tools.ts';
 
@@ -19,6 +21,7 @@ const INSTRUCTIONS = [
   '`list_components` and `get_component_docs` for the UI, then `submit_module` and resubmit with the returned id until ok is true.',
   "Graphs group the upstreams that share concepts, and each is an upstream of its own by name: write a module against the smallest graph that has its data (`list_graphs`). Concepts merge one entity across a graph's upstreams: `list_concepts`, `save_concept`, `get_wiring`, `get_unified_status`.",
   'To propose one: `propose_concepts`, refine a draft, then `submit_concept` and resubmit with the returned id until ok is true; a person accepts it.',
+  'To set an instance up: `save_upstream`, `save_graph`, `save_page`, then `place_module` (`move_item`, `remove_item` to rearrange). Each save is by name or slug, so repeating it changes nothing.',
 ].join(' ');
 
 /**
@@ -39,6 +42,8 @@ export function createSymphonyMcpServer(services: Services, version: string): Mc
       registerModuleTools(server, services);
       registerUnifiedTools(server, services);
       registerProposalTools(server, services);
+      registerSetupTools(server, services);
+      registerPageTools(server, services);
       registerResources(server, services);
     },
   });
