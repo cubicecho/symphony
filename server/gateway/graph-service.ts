@@ -69,6 +69,20 @@ export async function writeGraph(db: Database, write: GraphWrite): Promise<Graph
 }
 
 /**
+ * Removes a graph; its upstreams, its concepts and the wiring overrides in its scope go with it. It checks nothing and
+ * announces nothing: the caller checks that no module reads it first, and announces once its transaction has
+ * committed, which is what clears the overrides named for it in other scopes.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param id - The graph's id.
+ * @returns Whether there was one to remove.
+ */
+export async function removeGraph(db: Database, id: string): Promise<boolean> {
+  const removed = await db.delete(graphs).where(eq(graphs.id, id)).returning({ id: graphs.id });
+  return removed.length > 0;
+}
+
+/**
  * Builds the graph service.
  *
  * @param deps - The database, the upstreams and the feed.
@@ -210,7 +224,7 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
         const names = readers.map((module) => module.name).join(', ');
         throw conflict(`Modules are written against the graph "${graph.name}": ${names}. Delete or move them first.`);
       }
-      await db.delete(graphs).where(eq(graphs.id, graph.id));
+      await db.transaction((tx) => removeGraph(tx, graph.id));
       console.log(`[graphs] ${graph.name}: removed`);
       await deps.events?.emit({
         change: GraphChange.Removed,

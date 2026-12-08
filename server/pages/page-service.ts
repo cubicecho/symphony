@@ -88,6 +88,18 @@ export async function replaceItems(db: Database, pageSlug: string, placed: reado
 }
 
 /**
+ * Removes a page and everything placed on it. It checks nothing: the caller keeps Home.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param slug - The page.
+ * @returns Whether there was one to remove.
+ */
+export async function removePage(db: Database, slug: string): Promise<boolean> {
+  const removed = await db.delete(pages).where(eq(pages.slug, slug)).returning({ slug: pages.slug });
+  return removed.length > 0;
+}
+
+/**
  * Builds the page service.
  *
  * @param deps - The database.
@@ -284,8 +296,7 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
       if (slug === HOME_SLUG) {
         throw badInput("Home can't be deleted.");
       }
-      const deleted = await db.delete(pages).where(eq(pages.slug, slug)).returning();
-      return deleted.length > 0;
+      return db.transaction((tx) => removePage(tx, slug));
     },
 
     addItem: async (input) => {
