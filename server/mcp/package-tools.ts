@@ -61,7 +61,7 @@ export function registerPackageTools(server: McpServer, services: Services): voi
     {
       title: 'Plan a package',
       description:
-        "Fetches a package and says what installing it would do, writing nothing: each slot's bound upstream, how it was picked (bindingSource: given, stored, or guessed from its suggestion or slot name), and missing requirements, each graph, concept, module and page as create, update, unchanged or delete, module compile errors against the bound schemas, modules edited locally that an install would overwrite, and the problems that block it. Pass an installed package's name as source to plan its update.",
+        "Fetches a package and says what installing it would do, writing nothing: each slot's bound upstream, how it was picked (bindingSource: given, stored, or guessed from its suggestion or slot name), and missing requirements, each graph, concept, wiring override, module and page as create, update, unchanged or delete, module compile errors against the bound schemas, modules edited locally that an install would overwrite, and the problems that block it. Pass an installed package's name as source to plan its update.",
       inputSchema: z.object({ source: sourceArg, ref: refArg, bindings: bindingsArg }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -109,7 +109,8 @@ export function registerPackageTools(server: McpServer, services: Services): voi
     'uninstall_package',
     {
       title: 'Uninstall a package',
-      description: 'Removes a package and every graph, concept, module and page it made. Upstreams stay.',
+      description:
+        'Removes a package and every graph, concept, wiring override, module and page it made. Upstreams stay.',
       inputSchema: z.object({ name: z.string().min(1).describe('The installed package.') }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },

@@ -203,7 +203,7 @@ export const concepts = pgTable(
 /**
  * A user's edit to one source's wiring in one graph, or in the unified API (no graph), by the source's name: an
  * upstream's, the concept subgraph's, or in the unified API a graph's. It follows its source through a rename and
- * goes when the source is removed (gateway/wiring-service.ts).
+ * goes when the source is removed (gateway/wiring-service.ts). A package may write one for its own graph.
  */
 export const wiringOverrides = pgTable(
   'wiring_overrides',
@@ -213,12 +213,16 @@ export const wiringOverrides = pgTable(
     graphId: uuid('graph_id').references(() => graphs.id, { onDelete: 'cascade' }),
     source: text('source').notNull(),
     override: jsonb('override').$type<WiringOverride>().notNull(),
+    ...packageColumns(),
     updatedAt: moment('updated_at')
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
-  (table) => [unique('uq_wiring_overrides_graph_source').on(table.graphId, table.source).nullsNotDistinct()],
+  (table) => [
+    unique('uq_wiring_overrides_graph_source').on(table.graphId, table.source).nullsNotDistinct(),
+    unique('uq_wiring_overrides_package_key').on(table.packageId, table.packageKey),
+  ],
 );
 
 /** A page of modules. */

@@ -3,7 +3,7 @@
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventFeed } from '../../server/core/events.ts';
 import type { GraphEvent, PackageService, SourcesChange, UpstreamService } from '../../server/core/services.ts';
@@ -23,7 +23,7 @@ import { createWiringService } from '../../server/gateway/wiring-service.ts';
 import { RUNTIME_IMPORTS } from '../../server/modules/allowlist.ts';
 import { applyPlan } from '../../server/packages/apply.ts';
 import { createPackageFetcher, type PackageFetcher } from '../../server/packages/fetch.ts';
-import { MANIFEST_FILE } from '../../server/packages/manifest.ts';
+import { MANIFEST_FILE, type ManifestWiring } from '../../server/packages/manifest.ts';
 import { createPackageService } from '../../server/packages/package-service.ts';
 import { PackageAction, PackageBindingSource, type PackagePlan, readOwned } from '../../server/packages/plan.ts';
 import { createUpstreamService } from '../../server/upstreams/upstream-service.ts';
@@ -114,6 +114,7 @@ function actions(plan: PackagePlan): Record<string, string> {
   return Object.fromEntries([
     ...plan.graphs.map((one) => [`graph:${one.key}`, one.action]),
     ...plan.concepts.map((one) => [`concept:${one.key}`, one.action]),
+    ...plan.wiring.map((one) => [`wiring:${one.key}`, one.action]),
     ...plan.modules.map((one) => [`module:${one.key}`, one.action]),
     ...plan.pages.map((one) => [`page:${one.key}`, one.action]),
     ...plan.removals.map((one) => [`${one.kind}:${one.key}`, PackageAction.Delete]),
@@ -342,5 +343,136 @@ describe('uninstalling', () => {
     await a.opened.db.insert(wiringOverrides).values(unifiedOverride);
     expect(await a.service().uninstall('demo')).toBe(true);
     expect(await a.opened.db.select().from(wiringOverrides)).toEqual([]);
+  });
+});
+
+describe('wiring', () => {
+  /** The demo's directory renamed apart, and its concept subgraph's Team merge key left out. */
+  const WIRING: ManifestWiring[] = [
+    { graph: 'teams', source: 'directory', override: { renames: { types: { Team: 'DirectoryTeam' } } } },
+    { graph: 'teams', source: 'concepts', override: { removeMergeKeys: ['Team'] } },
+  ];
+
+  /**
+   * Writes the demo, with the wiring given, to a directory of its own.
+   *
+   * @param name - The directory's name under the work directory.
+   * @param wiring - The manifest's wiring.
+   * @returns Its source, `file:<dir>`.
+   */
+  const demoWith = async (name: string, wiring: ManifestWiring[]): Promise<string> => {
+    const dir = join(workDir, name);
+    await cp(DEMO_DIR, dir, { recursive: true });
+    const manifest = JSON.parse(await readFile(join(dir, MANIFEST_FILE), 'utf-8'));
+    manifest.wiring = wiring;
+    await writeFile(join(dir, MANIFEST_FILE), JSON.stringify(manifest));
+    return `file:${dir}`;
+  };
+
+  /**
+   * Reads every override, with its source and owner key.
+   *
+   * @param db - The database.
+   * @returns `[source, packageKey, override]` each, by source.
+   */
+  const overrides = async (db: Database) =>
+    (await db.select().from(wiringOverrides).orderBy(asc(wiringOverrides.source))).map((row) => [
+      row.source,
+      row.packageKey,
+      row.override,
+    ]);
+
+  it('installs the overrides a package carries, each source named by its bound upstream', async () => {
+    const source = await demoWith('wired', WIRING);
+    const before = a.conceptChanges.length;
+    const { plan } = await a.service().install({ source, bindings: BINDINGS });
+    expect(plan.problems).toEqual([]);
+    expect(actions(plan)).toMatchObject({
+      'wiring:teams/directory': PackageAction.Create,
+      'wiring:teams/concepts': PackageAction.Create,
+    });
+    expect(plan.wiring.map((one) => one.name)).toEqual(['dir-api in demo-teams', 'symphony_concepts in demo-teams']);
+    expect(await overrides(a.opened.db)).toEqual([
+      ['dir-api', 'teams/directory', { upstream: 'dir-api', renames: { types: { Team: 'DirectoryTeam' } } }],
+      ['symphony_concepts', 'teams/concepts', { upstream: 'symphony_concepts', removeMergeKeys: ['Team'] }],
+    ]);
+    const reasons = a.conceptChanges.slice(before).map((change) => change.reason);
+    expect(reasons).toContain('wiring override for dir-api set by package demo');
+    // Installed again, nothing changes.
+    const again = await a.service().plan({ source: 'demo' });
+    expect(again.wiring.map((one) => one.action)).toEqual([PackageAction.Unchanged, PackageAction.Unchanged]);
+  });
+
+  it('updates an override it changed and removes one its new version dropped', async () => {
+    const changed: ManifestWiring[] = [
+      { graph: 'teams', source: 'directory', override: { renames: { types: { Team: 'OrgTeam' } } } },
+    ];
+    const graphId = (await a.opened.db.select().from(graphs))[0]?.id;
+    const before = a.conceptChanges.length;
+    const { plan } = await a.service().install({ source: await demoWith('rewired', changed) });
+    expect(actions(plan)).toMatchObject({
+      'wiring:teams/directory': PackageAction.Update,
+      'wiring:teams/concepts': PackageAction.Delete,
+    });
+    expect(await overrides(a.opened.db)).toEqual([
+      ['dir-api', 'teams/directory', { upstream: 'dir-api', renames: { types: { Team: 'OrgTeam' } } }],
+    ]);
+    expect(a.conceptChanges.slice(before)).toContainEqual({
+      scope: graphId,
+      reason: 'wiring override for symphony_concepts cleared',
+    });
+  });
+
+  it('takes over an override set by hand on a source its wiring names, and keeps one on another source', async () => {
+    const [graph] = await a.opened.db.select().from(graphs);
+    await a.opened.db
+      .insert(wiringOverrides)
+      .values({ graphId: graph?.id ?? null, source: 'symphony_concepts', override: { upstream: 'symphony_concepts' } });
+    await a.opened.db
+      .insert(wiringOverrides)
+      .values({ graphId: graph?.id ?? null, source: 'billing-api', override: { upstream: 'billing-api' } });
+    const { plan } = await a.service().install({ source: await demoWith('wired-again', WIRING) });
+    expect(actions(plan)['wiring:teams/concepts']).toBe(PackageAction.Update);
+    expect((await overrides(a.opened.db)).map(([source, key]) => [source, key])).toEqual([
+      ['billing-api', null],
+      ['dir-api', 'teams/directory'],
+      ['symphony_concepts', 'teams/concepts'],
+    ]);
+  });
+
+  it('exports a graph with its overrides, which install into another instance by its own upstream names', async () => {
+    const [concept] = await a.opened.db.select().from(concepts);
+    const exported = await a.service().export({ name: 'copy', pages: ['demo-main'], concepts: [concept?.id ?? ''] });
+    expect(exported.manifest.wiring).toEqual([
+      { graph: 'teams', source: 'billing', override: {} },
+      { graph: 'teams', source: 'directory', override: { renames: { types: { Team: 'DirectoryTeam' } } } },
+      { graph: 'teams', source: 'concepts', override: { removeMergeKeys: ['Team'] } },
+    ]);
+    const b = await openInstance();
+    try {
+      await b.upstreams.add({ name: 'people', url: 'http://directory.test/graphql', headers: [] });
+      const fromExport: PackageFetcher = {
+        fetch: async () => ({
+          files: new Map(exported.files.map((file) => [file.path, file.content])),
+          ref: null,
+          commit: null,
+        }),
+      };
+      const bindings = { directory: 'people', billing: 'billing-api' };
+      const { plan } = await b.service(fromExport).install({ source: 'file:/exported', bindings });
+      expect(plan.problems).toEqual([]);
+      expect((await overrides(b.opened.db)).map(([source, key]) => [source, key])).toEqual([
+        ['billing-api', 'teams/billing'],
+        ['people', 'teams/directory'],
+        ['symphony_concepts', 'teams/concepts'],
+      ]);
+    } finally {
+      await b.opened.close();
+    }
+  });
+
+  it('removes its overrides when uninstalled', async () => {
+    expect(await a.service().uninstall('demo')).toBe(true);
+    expect(await overrides(a.opened.db)).toEqual([]);
   });
 });

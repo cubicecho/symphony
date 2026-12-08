@@ -58,7 +58,7 @@ export interface PlanSummary {
  * Flattens a plan for reading.
  *
  * @param plan - The plan.
- * @returns The summary: graphs, concepts, modules, pages, then removals.
+ * @returns The summary: graphs, concepts, wiring overrides, modules, pages, then removals.
  */
 export function summarizePlan(plan: PackagePlan): PlanSummary {
   const plain = { locallyModified: false, compileErrors: [], problems: [] };
@@ -77,6 +77,13 @@ export function summarizePlan(plan: PackagePlan): PlanSummary {
       name: one.name,
       action: one.action,
       problems: one.problems.map((problem) => problem.message),
+    })),
+    ...plan.wiring.map((one) => ({
+      ...plain,
+      kind: PackageEntityKind.Wiring,
+      key: one.key,
+      name: one.name,
+      action: one.action,
     })),
     ...plan.modules.map((one) => ({
       ...plain,

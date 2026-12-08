@@ -87,6 +87,47 @@ describe('reading a package', () => {
     expect(() => readPackage(badRequire)).toThrow(expect.objectContaining(refusedWith(/schema coordinate/)));
   });
 
+  it('reads wiring for a slot of a graph and for its concept subgraph', async () => {
+    const files = await withManifest((manifest) => {
+      manifest.wiring = [
+        { graph: 'teams', source: 'directory', override: { renames: { types: { Team: 'DirectoryTeam' } } } },
+        { graph: 'teams', source: 'concepts', override: { removeMergeKeys: ['Team'] } },
+      ];
+    });
+    expect(readPackage(files).manifest.wiring).toHaveLength(2);
+  });
+
+  it('refuses wiring for a graph or slot the package does not have, or twice for one source', async () => {
+    const wiringOf = (entries: unknown[]) =>
+      withManifest((manifest) => {
+        manifest.wiring = entries;
+      });
+    const noGraph = await wiringOf([{ graph: 'ghost', source: 'directory', override: {} }]);
+    expect(() => readPackage(noGraph)).toThrow(expect.objectContaining(refusedWith(/no graph "ghost"/)));
+    const notInGraph = await wiringOf([{ graph: 'teams', source: 'shop', override: {} }]);
+    expect(() => readPackage(notInGraph)).toThrow(
+      expect.objectContaining(refusedWith(/"shop" is not a slot of the graph "teams"/)),
+    );
+    const twice = await wiringOf([
+      { graph: 'teams', source: 'billing', override: {} },
+      { graph: 'teams', source: 'billing', override: {} },
+    ]);
+    expect(() => readPackage(twice)).toThrow(
+      expect.objectContaining(refusedWith(/"teams\/billing" has more than one/)),
+    );
+  });
+
+  it('refuses an override that names its upstream or is the wrong shape', async () => {
+    const named = await withManifest((manifest) => {
+      manifest.wiring = [{ graph: 'teams', source: 'billing', override: { upstream: 'billing-api' } }];
+    });
+    expect(() => readPackage(named)).toThrow(expect.objectContaining(refusedWith(/upstream/)));
+    const badRename = await withManifest((manifest) => {
+      manifest.wiring = [{ graph: 'teams', source: 'billing', override: { renames: { fields: { account: 'x' } } } }];
+    });
+    expect(() => readPackage(badRename)).toThrow(expect.objectContaining(refusedWith(/Invalid key/)));
+  });
+
   it('keeps paths inside the package', () => {
     expect(packagePath('./modules/a.tsx')).toBe('modules/a.tsx');
     expect(packagePath('modules/../a.tsx')).toBe('a.tsx');
