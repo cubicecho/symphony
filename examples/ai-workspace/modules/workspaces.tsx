@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { gql, useMutation, useQuery } from 'symphony';
 import { CardLayout } from '@/components/card-layout';
+import { Combobox } from '@/components/combobox';
 import { ConfirmButton } from '@/components/confirm-button';
 import { DialogLayout } from '@/components/dialog-layout';
 import { EmptyState } from '@/components/empty-state';
@@ -9,9 +10,10 @@ import { FormField } from '@/components/form-field';
 import { List } from '@/components/list';
 import { ListItem } from '@/components/list-item';
 import { LoadState } from '@/components/load-state';
+import { Section } from '@/components/section';
+import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { SwitchField } from '@/components/ui/switch-field';
 import { Textarea } from '@/components/ui/textarea';
@@ -34,15 +36,15 @@ const WORKSPACES = gql`
   }
 `;
 
+// Left without `in`, a create lands in every service.
 const CREATE = gql`
   mutation CreateWorkspace(
     $shared: WorkspaceShared!
     $agents: WorkspaceAgentsOwn
     $llm: WorkspaceLlmOwn
     $mcp: WorkspaceMcpOwn
-    $in: [WorkspaceApp!]
   ) {
-    workspaceCreate(shared: $shared, agents: $agents, llm: $llm, mcp: $mcp, in: $in) {
+    workspaceCreate(shared: $shared, agents: $agents, llm: $llm, mcp: $mcp) {
       id
       partial
       results {
@@ -102,6 +104,89 @@ const DELETE = gql`
   }
 `;
 
+// llm-router's own API, sent to it directly: what a workspace can serve, what it serves, and the two mutations
+// that replace its pools and its members by the workspace's id.
+const LLM_CHOICES = gql.from('llm')`
+  query LlmChoices {
+    pools(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
+      id
+      name
+      displayName
+      enabled
+    }
+    providers(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
+      id
+      name
+      displayName
+      enabled
+    }
+  }
+`;
+
+const LLM_SELECTION = gql.from('llm')`
+  query LlmSelection($id: UUID!) {
+    workspace(where: { id: { eq: $id } }) {
+      id
+      pools {
+        id
+      }
+      members {
+        providerId
+        enabled
+        models
+      }
+    }
+  }
+`;
+
+const LLM_SAVE = gql.from('llm')`
+  mutation SaveLlmSelection($workspaceId: UUID!, $poolIds: [UUID!]!, $members: [MemberInput!]!) {
+    setWorkspacePools(workspaceId: $workspaceId, poolIds: $poolIds) {
+      id
+    }
+    setWorkspaceMembers(workspaceId: $workspaceId, members: $members) {
+      id
+    }
+  }
+`;
+
+// mcp-router's own API: its servers, a workspace's members, and saveWorkspace, which replaces the workspace (by id)
+// with its whole member list.
+const MCP_CHOICES = gql.from('mcp')`
+  query McpChoices {
+    servers(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
+      id
+      name
+      displayName
+      enabled
+    }
+  }
+`;
+
+const MCP_SELECTION = gql.from('mcp')`
+  query McpSelection($id: UUID!) {
+    workspace(where: { id: { eq: $id } }) {
+      id
+      members {
+        serverId
+        enabled
+        args
+        env
+        headers
+        url
+      }
+    }
+  }
+`;
+
+const MCP_SAVE = gql.from('mcp')`
+  mutation SaveMcpSelection($input: SaveWorkspaceInput!) {
+    saveWorkspace(input: $input) {
+      id
+    }
+  }
+`;
+
 type App = 'AGENTS' | 'LLM' | 'MCP';
 
 const APPS: { app: App; label: string }[] = [
@@ -135,6 +220,7 @@ interface Workspace {
 }
 
 interface WriteResult {
+  id: string;
   partial: boolean;
   results: { app: string; ok: boolean; error: string | null }[];
 }
@@ -146,7 +232,6 @@ interface Draft {
   maxConcurrentRuns: string;
   llmEnabled: boolean;
   mcpEnabled: boolean;
-  apps: App[];
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -156,8 +241,62 @@ const EMPTY_DRAFT: Draft = {
   maxConcurrentRuns: '',
   llmEnabled: true,
   mcpEnabled: true,
-  apps: APPS.map((one) => one.app),
 };
+
+/** Something a workspace can be given in a router: a pool, a provider or a server. */
+interface Choice {
+  id: string;
+  name: string;
+  displayName: string | null;
+  enabled: boolean;
+}
+
+/** A workspace's llm-router member, as llm-router stores it. */
+interface LlmMember {
+  providerId: string;
+  enabled: boolean;
+  /** The provider's models it serves; null serves every one. */
+  models: (string | null)[] | null;
+}
+
+interface LlmSelection {
+  workspace: { id: string; pools: { id: string }[]; members: LlmMember[] } | null;
+}
+
+/** What the llm-router picker holds: the pools the workspace serves, and the providers it serves models from. */
+interface LlmPick {
+  poolIds: string[];
+  providerIds: string[];
+}
+
+/** A workspace's mcp-router member, overrides and all. */
+interface McpMember {
+  serverId: string;
+  enabled: boolean;
+  args: unknown;
+  env: unknown;
+  headers: unknown;
+  url: string | null;
+}
+
+interface McpSelection {
+  workspace: { id: string; members: McpMember[] } | null;
+}
+
+/** What the mcp-router picker holds: the servers the workspace exposes. */
+interface McpPick {
+  serverIds: string[];
+}
+
+/**
+ * Names a service the way the form shows it.
+ *
+ * @param app - The service, as the concept names it in any case (`llm`, `LLM`).
+ * @returns Its router's name, or the app itself when it is not one of the three.
+ */
+function labelOf(app: string): string {
+  return APPS.find((one) => one.app === app.toUpperCase())?.label ?? app;
+}
 
 /**
  * Lists what went wrong in a write, one line per service that failed.
@@ -166,7 +305,9 @@ const EMPTY_DRAFT: Draft = {
  * @returns The failures, or null when every service took it.
  */
 function failures(result: WriteResult): string | null {
-  const failed = result.results.filter((one) => one.ok === false).map((one) => `${one.app}: ${one.error ?? 'failed'}`);
+  const failed = result.results
+    .filter((one) => one.ok === false)
+    .map((one) => `${labelOf(one.app)}: ${one.error ?? 'failed'}`);
   return failed.length > 0 ? failed.join('\n') : null;
 }
 
@@ -186,29 +327,286 @@ function draftOf(workspace: Workspace): Draft {
     maxConcurrentRuns: typeof runs === 'number' ? String(runs) : '',
     llmEnabled: dataOf('LLM').llmEnabled !== false,
     mcpEnabled: dataOf('MCP').mcpEnabled !== false,
-    apps: workspace.presence.filter((one) => one.status !== 'MISSING').map((one) => one.app),
   };
 }
 
 /**
- * The create and edit dialog. On edit, a service the workspace is not in yet is attached when ticked. Closing it
- * with changes asks before throwing them away.
+ * Lists the services a workspace is not in yet, which a save attaches it to.
  *
- * @param props - The workspace being edited (null to create one), what it is in, and what to do when done.
+ * @param workspace - The workspace, or null for a new one (which every service gets).
+ * @returns The services it is missing from.
+ */
+function missingFrom(workspace: Workspace | null): App[] {
+  return (workspace?.presence ?? []).filter((one) => one.status === 'MISSING').map((one) => one.app);
+}
+
+/**
+ * Tells whether a workspace is in a service, so its selection there can be read.
+ *
+ * @param workspace - The workspace, or null for a new one.
+ * @param app - The service.
+ * @returns Whether the service holds it.
+ */
+function isIn(workspace: Workspace | null, app: App): boolean {
+  const status = workspace?.presence.find((one) => one.app === app)?.status;
+  return status === 'PRESENT' || status === 'DRIFTED';
+}
+
+/**
+ * Tells whether any write reached a service, so its own selection can be saved there.
+ *
+ * @param written - The concept's writes.
+ * @param app - The service.
+ * @returns Whether one of them wrote the workspace to it.
+ */
+function isWrittenTo(written: WriteResult[], app: App): boolean {
+  return written.some((result) => result.results.some((one) => one.ok && one.app.toUpperCase() === app));
+}
+
+/**
+ * Reads what a workspace serves in llm-router: its pools, and the providers whose members are on.
+ *
+ * @param selection - The workspace as llm-router holds it; null when it has none yet.
+ * @returns The pick.
+ */
+function llmPickOf(selection: LlmSelection['workspace'] | undefined): LlmPick {
+  return {
+    poolIds: (selection?.pools ?? []).map((pool) => pool.id),
+    providerIds: (selection?.members ?? []).filter((member) => member.enabled).map((member) => member.providerId),
+  };
+}
+
+/**
+ * Builds the members `setWorkspaceMembers` takes. A provider taken out keeps its member, switched off, and with it
+ * the models chosen for it, as the ai-router UI does; a new one serves every model.
+ *
+ * @param stored - The members llm-router holds.
+ * @param providerIds - The providers picked.
+ * @returns Every member to keep.
+ */
+function llmMembersOf(stored: LlmMember[], providerIds: string[]) {
+  const kept = stored.map(({ providerId, models }) => ({
+    providerId,
+    enabled: providerIds.includes(providerId),
+    ...(models === null ? {} : { models: models.filter((model) => model !== null) }),
+  }));
+  const added = providerIds
+    .filter((providerId) => stored.every((member) => member.providerId !== providerId))
+    .map((providerId) => ({ providerId, enabled: true }));
+  return [...kept, ...added];
+}
+
+/**
+ * Builds the members mcp-router's `saveWorkspace` takes. A server kept is sent back as stored, its overrides and its
+ * own switch untouched; a new one runs with the server's own settings.
+ *
+ * @param stored - The members mcp-router holds.
+ * @param serverIds - The servers picked.
+ * @returns One member per picked server.
+ */
+function mcpMembersOf(stored: McpMember[], serverIds: string[]) {
+  return serverIds.map((serverId) => {
+    const member = stored.find((one) => one.serverId === serverId);
+    if (member === undefined) {
+      return { serverId };
+    }
+    const { enabled, args, env, headers, url } = member;
+    return {
+      serverId,
+      enabled,
+      ...(args === null ? {} : { args }),
+      ...(env === null ? {} : { env }),
+      ...(headers === null ? {} : { headers }),
+      ...(url === null ? {} : { url }),
+    };
+  });
+}
+
+/**
+ * Turns a router's pools, providers or servers into a combobox's options, an off one said so.
+ *
+ * @param choices - What can be picked.
+ * @returns The options.
+ */
+function optionsOf(choices: Choice[]) {
+  return choices.map((choice) => ({
+    value: choice.id,
+    label: `${choice.displayName ?? choice.name}${choice.enabled ? '' : ' (off)'}`,
+    keywords: [choice.name],
+  }));
+}
+
+/**
+ * Runs one service's own save, catching its failure as a line for the form.
+ *
+ * @param app - The service.
+ * @param run - The save.
+ * @returns Why it failed, or null when it saved.
+ */
+async function attempt(app: App, run: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await run();
+    return null;
+  } catch (thrown) {
+    return `${labelOf(app)}: ${thrown instanceof Error ? thrown.message : String(thrown)}`;
+  }
+}
+
+/**
+ * A multi-select over one router's pools, providers or servers, in a labelled field.
+ *
+ * @param props - The field's label and hint, what can be picked, what is, and what to do on a change.
+ * @returns The field.
+ */
+function PickField({
+  label,
+  description,
+  choices,
+  value,
+  disabled,
+  onValueChange,
+}: {
+  label: string;
+  description: string;
+  choices: Choice[];
+  value: string[];
+  disabled: boolean;
+  onValueChange: (value: string[]) => void;
+}) {
+  return (
+    <FormField
+      label={label}
+      description={description}
+      controlSlot={(props) => (
+        <Combobox
+          {...props}
+          multiple
+          options={optionsOf(choices)}
+          value={value}
+          disabled={disabled || choices.length === 0}
+          placeholder={choices.length === 0 ? `No ${label.toLowerCase()} yet` : `Choose ${label.toLowerCase()}`}
+          searchPlaceholder={`Search ${label.toLowerCase()}`}
+          popoverLabel={label}
+          onValueChange={onValueChange}
+        />
+      )}
+    />
+  );
+}
+
+/**
+ * What the workspace serves in llm-router: its pools, and the providers whose models it serves.
+ *
+ * @param props - The pick, whether the workspace's current one is still loading, and what to do on a change.
+ * @returns The section.
+ */
+function LlmPicker({
+  value,
+  isLoading,
+  onValueChange,
+}: {
+  value: LlmPick;
+  isLoading: boolean;
+  onValueChange: (value: LlmPick) => void;
+}) {
+  const choices = useQuery<{ pools: Choice[]; providers: Choice[] }>(LLM_CHOICES);
+  const pools = choices.data?.pools ?? [];
+  const providers = choices.data?.providers ?? [];
+  return (
+    <Section
+      level={3}
+      title="llm-router"
+      description="The pools it serves, each asked for by name, and the providers whose models it serves."
+      contentSlot={
+        <div className="flex flex-col gap-3">
+          <LoadState query={choices} what="llm-router's pools and providers" count={1} compact />
+          <PickField
+            label="Pools"
+            description="A pool brings its own targets, whatever the providers below."
+            choices={pools}
+            value={value.poolIds}
+            disabled={isLoading}
+            onValueChange={(poolIds) => onValueChange({ ...value, poolIds })}
+          />
+          <PickField
+            label="Providers"
+            description="Every model of each, as <provider>/<model>. Choose single models in llm-router."
+            choices={providers}
+            value={value.providerIds}
+            disabled={isLoading}
+            onValueChange={(providerIds) => onValueChange({ ...value, providerIds })}
+          />
+        </div>
+      }
+    />
+  );
+}
+
+/**
+ * What the workspace exposes in mcp-router: the servers behind its endpoint.
+ *
+ * @param props - The pick, whether the workspace's current one is still loading, and what to do on a change.
+ * @returns The section.
+ */
+function McpPicker({
+  value,
+  isLoading,
+  onValueChange,
+}: {
+  value: McpPick;
+  isLoading: boolean;
+  onValueChange: (value: McpPick) => void;
+}) {
+  const choices = useQuery<{ servers: Choice[] }>(MCP_CHOICES);
+  return (
+    <Section
+      level={3}
+      title="mcp-router"
+      description="The MCP servers behind its endpoint, /mcp/w/<slug>."
+      contentSlot={
+        <div className="flex flex-col gap-3">
+          <LoadState query={choices} what="mcp-router's servers" count={1} compact />
+          <PickField
+            label="Servers"
+            description="A server kept keeps what it runs with here; set overrides in mcp-router."
+            choices={choices.data?.servers ?? []}
+            value={value.serverIds}
+            disabled={isLoading}
+            onValueChange={(serverIds) => onValueChange({ serverIds })}
+          />
+        </div>
+      }
+    />
+  );
+}
+
+/**
+ * The create and edit dialog. A workspace is in every service: a create makes it in all three, and an edit attaches
+ * it to any it is missing from. Its pools, providers and servers are saved in llm-router and mcp-router after the
+ * concept's write, once that write reached them. Closing it with changes asks before throwing them away.
+ *
+ * @param props - The workspace being edited (null to create one), and what to do when done.
  * @returns The form.
  */
 function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onDone: () => void }) {
   const [initial] = useState<Draft>(workspace === null ? EMPTY_DRAFT : draftOf(workspace));
   const [draft, setDraft] = useState<Draft>(initial);
-  const isChanged = JSON.stringify(draft) !== JSON.stringify(initial);
+  // Null until the reader changes a pick, so an untouched one shows (and keeps) what the router holds.
+  const [llmPick, setLlmPick] = useState<LlmPick | null>(null);
+  const [mcpPick, setMcpPick] = useState<McpPick | null>(null);
+  const isChanged = JSON.stringify(draft) !== JSON.stringify(initial) || llmPick !== null || mcpPick !== null;
   const [error, setError] = useState<string | null>(null);
+  const id = workspace?.id ?? '';
+  const llmSelection = useQuery<LlmSelection>(LLM_SELECTION, { variables: { id }, enabled: isIn(workspace, 'LLM') });
+  const mcpSelection = useQuery<McpSelection>(MCP_SELECTION, { variables: { id }, enabled: isIn(workspace, 'MCP') });
   const create = useMutation<{ workspaceCreate: WriteResult }>(CREATE);
   const update = useMutation<{ workspaceUpdate: WriteResult }>(UPDATE);
   const attach = useMutation<{ workspaceAttach: WriteResult }>(ATTACH);
-  const isSaving = create.isPending || update.isPending || attach.isPending;
+  const saveLlm = useMutation(LLM_SAVE);
+  const saveMcp = useMutation(MCP_SAVE);
+  const isSaving = create.isPending || update.isPending || attach.isPending || saveLlm.isPending || saveMcp.isPending;
+  const missing = missingFrom(workspace);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
-  const toggle = (app: App, isOn: boolean) =>
-    set({ apps: isOn ? [...draft.apps, app] : draft.apps.filter((one) => one !== app) });
   const runs = draft.maxConcurrentRuns.trim() === '' ? null : Number(draft.maxConcurrentRuns);
   const own = {
     agents: { maxConcurrentRuns: runs },
@@ -218,25 +616,53 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
   // An empty description is sent as '', not null: agent-router keeps it NOT NULL, and refuses a null.
   const shared = { name: draft.name, slug: draft.slug, description: draft.description };
 
-  // Every write that reached the services, so one that failed somewhere keeps the form open with why.
+  // Every concept write that reached the services, so one that failed somewhere keeps the form open with why.
   const write = async (): Promise<WriteResult[]> => {
     if (workspace === null) {
-      return [(await create.mutate({ shared, ...own, in: draft.apps })).workspaceCreate];
+      return [(await create.mutate({ shared, ...own })).workspaceCreate];
     }
     const updated = (await update.mutate({ id: workspace.id, shared, ...own })).workspaceUpdate;
-    const before = draftOf(workspace).apps;
-    const added = draft.apps.filter((app) => before.includes(app) === false);
     const ownOf = { AGENTS: own.agents, LLM: own.llm, MCP: own.mcp };
     const attached = await Promise.all(
-      added.map(async (app) => (await attach.mutate({ id: workspace.id, app, own: ownOf[app] })).workspaceAttach),
+      missing.map(async (app) => (await attach.mutate({ id: workspace.id, app, own: ownOf[app] })).workspaceAttach),
     );
     return [updated, ...attached];
   };
 
+  // Each router's own selection, by the workspace's id, in a router the concept's write reached. mcp-router's
+  // saveWorkspace replaces the whole workspace, so it is sent the shared fields and switch the concept just wrote.
+  const saveSelections = (written: WriteResult[], workspaceId: string) =>
+    Promise.all([
+      llmPick !== null && isWrittenTo(written, 'LLM')
+        ? attempt('LLM', () =>
+            saveLlm.mutate({
+              workspaceId,
+              poolIds: llmPick.poolIds,
+              members: llmMembersOf(llmSelection.data?.workspace?.members ?? [], llmPick.providerIds),
+            }),
+          )
+        : null,
+      mcpPick !== null && isWrittenTo(written, 'MCP')
+        ? attempt('MCP', () =>
+            saveMcp.mutate({
+              input: {
+                id: workspaceId,
+                ...shared,
+                enabled: draft.mcpEnabled,
+                members: mcpMembersOf(mcpSelection.data?.workspace?.members ?? [], mcpPick.serverIds),
+              },
+            }),
+          )
+        : null,
+    ]);
+
   const save = async () => {
     setError(null);
     try {
-      const problems = (await write()).flatMap((result) => failures(result) ?? []);
+      const written = await write();
+      const [first] = written;
+      const selectionProblems = first === undefined ? [] : await saveSelections(written, first.id);
+      const problems = [...written.map(failures), ...selectionProblems].filter((one) => one !== null);
       if (problems.length > 0) {
         setError(problems.join('\n'));
         return;
@@ -257,10 +683,16 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
       }}
       size="lg"
       title={workspace === null ? 'New workspace' : `Edit ${workspace.name ?? workspace.id}`}
-      description="Shared fields go to every service it is in; the rest belong to one service."
+      description="Shared fields go to every service; the rest belong to one service."
       hasUnsavedChanges={isChanged && isSaving === false}
       contentSlot={
         <div className="flex flex-col gap-3">
+          {missing.length === 0 ? null : (
+            <Alert
+              variant="info"
+              description={`Not in ${missing.map(labelOf).join(' or ')} yet: it is added there on save.`}
+            />
+          )}
           <FieldRow
             contentSlot={[
               <FormField
@@ -308,30 +740,27 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
             checked={draft.mcpEnabled}
             onCheckedChange={(mcpEnabled) => set({ mcpEnabled })}
           />
-          <FormField
-            label="Services"
-            asGroup
-            description={workspace === null ? 'Where to create it.' : 'Tick a service to add the workspace to it.'}
-            controlSlot={
-              <div className="flex gap-4">
-                {APPS.map(({ app, label }) => {
-                  const isIn = workspace !== null && draftOf(workspace).apps.includes(app);
-                  return (
-                    <label key={app} className="flex items-center gap-2 text-sm" htmlFor={`in-${app}`}>
-                      <Checkbox
-                        id={`in-${app}`}
-                        checked={draft.apps.includes(app)}
-                        disabled={isIn}
-                        onCheckedChange={(checked) => toggle(app, checked === true)}
-                      />
-                      {label}
-                    </label>
-                  );
-                })}
-              </div>
-            }
-            error={error === null ? undefined : <span className="whitespace-pre-line">{error}</span>}
+          <LlmPicker
+            value={llmPick ?? llmPickOf(llmSelection.data?.workspace)}
+            isLoading={llmSelection.isLoading}
+            onValueChange={setLlmPick}
           />
+          <McpPicker
+            value={mcpPick ?? { serverIds: (mcpSelection.data?.workspace?.members ?? []).map((one) => one.serverId) }}
+            isLoading={mcpSelection.isLoading}
+            onValueChange={setMcpPick}
+          />
+          {error === null ? null : (
+            <Alert
+              variant="destructive"
+              title="Not everything was saved"
+              description={error.split('\n').map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            />
+          )}
         </div>
       }
       footerActionsSlot={(close) => (
@@ -341,7 +770,7 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
             variant="positive"
             content={workspace === null ? 'Create' : 'Save'}
             loading={isSaving}
-            disabled={draft.name.trim() === '' || draft.slug.trim() === '' || draft.apps.length === 0}
+            disabled={draft.name.trim() === '' || draft.slug.trim() === ''}
             onClick={save}
           />
         </>
@@ -358,7 +787,6 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
  */
 function WorkspaceRow({ workspace, onEdit }: { workspace: Workspace; onEdit: (workspace: Workspace) => void }) {
   const remove = useMutation<{ workspaceDelete: WriteResult }>(DELETE);
-  const label = (app: App) => APPS.find((one) => one.app === app)?.label ?? app;
   return (
     <ListItem
       title={workspace.name ?? workspace.id}
@@ -367,7 +795,7 @@ function WorkspaceRow({ workspace, onEdit }: { workspace: Workspace; onEdit: (wo
         <span className="flex gap-1">
           {workspace.presence.map((one) => (
             <Badge key={one.app} variant={STATUS_VARIANT[one.status]} label={one.error ?? one.status}>
-              {label(one.app)}
+              {labelOf(one.app)}
             </Badge>
           ))}
         </span>

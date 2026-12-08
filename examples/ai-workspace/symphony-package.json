@@ -22,7 +22,7 @@
       }
     },
     "llm": {
-      "description": "llm-router: workspaces, each enabled or not for model calls.",
+      "description": "llm-router: workspaces, each enabled or not for model calls, with the pools and providers each serves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -30,12 +30,18 @@
         "Mutation.updateWorkspace",
         "Mutation.deleteWorkspace",
         "CreateWorkspaceInput.id",
-        "Workspace.enabled"
+        "Workspace.enabled",
+        "Workspace.pools",
+        "Workspace.members",
+        "Query.pools",
+        "Query.providers",
+        "Mutation.setWorkspacePools",
+        "Mutation.setWorkspaceMembers"
       ],
       "suggest": { "name": "llm-router", "url": "http://llm-router:3000/graphql", "kind": "graphql", "headers": [] }
     },
     "mcp": {
-      "description": "mcp-router: workspaces, each enabled or not for its MCP servers.",
+      "description": "mcp-router: workspaces, each enabled or not, with the MCP servers each exposes.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -43,7 +49,11 @@
         "Mutation.updateWorkspace",
         "Mutation.deleteWorkspace",
         "CreateWorkspaceInput.id",
-        "Workspace.enabled"
+        "Workspace.enabled",
+        "Workspace.members",
+        "Query.servers",
+        "Mutation.saveWorkspace",
+        "SaveWorkspaceInput.id"
       ],
       "suggest": {
         "name": "mcp-router",
@@ -60,8 +70,8 @@
       "key": "workspaces",
       "file": "modules/workspaces.tsx",
       "name": "AI workspaces",
-      "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them.",
-      "upstreams": ["ai"]
+      "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them, with the pools, providers and MCP servers each uses.",
+      "upstreams": ["ai", "llm", "mcp"]
     }
   ],
   "pages": [{ "key": "workspaces", "title": "AI workspaces", "items": [{ "module": "workspaces", "fullWidth": true }] }]

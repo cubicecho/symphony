@@ -2,8 +2,8 @@
 
 An example package: one **Workspace** across the ai-router stack's three services, agent-router, llm-router and
 mcp-router. Each service keeps its own workspaces; this package treats the three as one entity stored under one
-shared UUID. A create lands in every service, or only the ones you tick, and the list shows where each workspace
-exists.
+shared UUID. A create lands in all three, the list shows where each workspace exists, and the form also chooses what
+the workspace uses in llm-router (pools and providers) and mcp-router (MCP servers).
 
 > **Status: it installs and works.** The concept validates, the three routers and the concept compose as one graph,
 > and `tests/packages/ai-workspace-example.test.ts` installs the package and creates and lists a workspace through
@@ -11,15 +11,15 @@ exists.
 
 ## What it makes
 
-| Kind    | Key          | What                                                                                |
-| ------- | ------------ | ----------------------------------------------------------------------------------- |
-| Slots   | `agents`     | agent-router                                                                        |
-|         | `llm`        | llm-router                                                                          |
-|         | `mcp`        | mcp-router                                                                          |
-| Graph   | `ai`         | `ai-workspace-ai`, over the three slots                                             |
-| Concept | `workspace`  | `Workspace`, in the `ai` graph ([concepts/workspace.json](concepts/workspace.json)) |
-| Module  | `workspaces` | **AI workspaces**: the list, where each exists, and a create, edit and delete form  |
-| Page    | `workspaces` | **AI workspaces** (`ai-workspace-workspaces`), with the module full width           |
+| Kind    | Key          | What                                                                                          |
+| ------- | ------------ | --------------------------------------------------------------------------------------------- |
+| Slots   | `agents`     | agent-router                                                                                  |
+|         | `llm`        | llm-router                                                                                    |
+|         | `mcp`        | mcp-router                                                                                    |
+| Graph   | `ai`         | `ai-workspace-ai`, over the three slots                                                       |
+| Concept | `workspace`  | `Workspace`, in the `ai` graph ([concepts/workspace.json](concepts/workspace.json))           |
+| Module  | `workspaces` | **AI workspaces**: the list, where each exists, and a form with [pickers](#the-forms-pickers) |
+| Page    | `workspaces` | **AI workspaces** (`ai-workspace-workspaces`), with the module full width                     |
 
 ### The Workspace concept
 
@@ -46,6 +46,36 @@ The concept serves `workspace(id:)`, `workspaceList(limit:, offset:)`, `workspac
 `workspaceAttach` and `workspaceDelete`. Noun first, so they never meet the routers' own `createWorkspace` and
 `workspaces`. The module reads the whole list, with each workspace's presence, from `workspaceList`.
 
+## The form's pickers
+
+The create and edit dialog has a section per router for what the workspace uses there, beyond the concept's fields.
+They are the choices ai-router's own workspace pages offer, as multi-selects:
+
+| Section    | Picks                                                      | Read with                                  | Saved with                                    |
+| ---------- | ---------------------------------------------------------- | ------------------------------------------ | --------------------------------------------- |
+| llm-router | **Pools** the workspace serves                             | `pools`, and the workspace's `pools`       | `setWorkspacePools(workspaceId:, poolIds:)`   |
+|            | **Providers** whose models it serves (every model of each) | `providers`, and the workspace's `members` | `setWorkspaceMembers(workspaceId:, members:)` |
+| mcp-router | **Servers** behind its endpoint, `/mcp/w/<slug>`           | `servers`, and the workspace's `members`   | `saveWorkspace(input: { id, … members })`     |
+
+The module lists the two routers as upstreams of their own beside the graph (`upstreams: ["ai", "llm", "mcp"]`), and
+sends these documents to each with `gql.from('llm')` and `gql.from('mcp')`, so it never depends on the names the graph
+gives the routers' clashing fields.
+
+A save writes the concept first: `workspaceCreate` (which mints the shared id) or `workspaceUpdate`, plus
+`workspaceAttach` for any service the workspace is missing from (the form says which). Then, for each router the write
+reached and whose picks changed, it saves that router's picks by the workspace's id. A failure in any step is listed in
+the dialog by router, and the dialog stays open.
+
+- **llm-router** uses `setWorkspacePools` and `setWorkspaceMembers`, both by id, rather than `saveWorkspace`, which
+  keys on the slug and names pools and providers by name. A provider taken out keeps its member, switched off, with
+  the models chosen for it, as ai-router does; one added serves every model. Choosing single models stays in
+  llm-router's own UI.
+- **mcp-router**'s `saveWorkspace` replaces the workspace with its whole member list, so the module sends the name,
+  slug, description and switch the concept just wrote, and every kept server's member as stored, overrides and its own
+  switch included. Overrides are set in mcp-router's own UI.
+- **agent-router** has its own per-workspace link to another service, its MCP link (`setWorkspaceMcp`), but it takes
+  an mcp-router endpoint URL and key, so the form leaves it to agent-router's UI.
+
 ## Install
 
 1. Add the three routers as upstreams, named `agent-router`, `llm-router` and `mcp-router` so the slots bind to them
@@ -65,14 +95,30 @@ The concept serves `workspace(id:)`, `workspaceList(limit:, offset:)`, `workspac
 
    ```graphql
    query {
-     planPackage(source: "github:cubicecho/symphony/examples/ai-workspace@main") {
+     planPackage(
+       source: "github:cubicecho/symphony/examples/ai-workspace@main"
+     ) {
        problems
-       slots { key upstream { name } bindingSource missing }
+       slots {
+         key
+         upstream {
+           name
+         }
+         bindingSource
+         missing
+       }
      }
    }
 
    mutation {
-     installPackage(source: "github:cubicecho/symphony/examples/ai-workspace@main") { package { name commit } }
+     installPackage(
+       source: "github:cubicecho/symphony/examples/ai-workspace@main"
+     ) {
+       package {
+         name
+         commit
+       }
+     }
    }
    ```
 
@@ -90,8 +136,8 @@ network you trust.
 
 Only workspaces that share one UUID across the services are one Workspace. A workspace made in the ai-router UI, or
 in each service on its own, has a different id in each, so the list shows it once per service, each present in one.
-To join them, move them onto one id first: delete and recreate them here (ticking every service), or update the ids
-in the services' own databases. **Attach** (ticking a service in the edit form) creates a workspace in one more
+To join them, move them onto one id first: delete and recreate them here, or update the ids in the services' own
+databases. Saving the edit form of a workspace missing from a service **attaches** it there: it is created in that
 service under the id it already has, copying its shared fields.
 
 ## How it works with the routers

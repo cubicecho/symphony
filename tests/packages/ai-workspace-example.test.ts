@@ -1,7 +1,8 @@
 // The ai-workspace example package planned against agent-router, llm-router and mcp-router as their committed
 // schemas describe them (tests/fixtures/ai-router). The slots bind and their requirements hold, the Workspace concept
-// validates, the module compiles against the API the concept generates, and the routers and the concept compose as
-// one graph, so the package installs and serves a Workspace across the three.
+// validates, the module compiles against the API the concept generates and against llm-router's and mcp-router's
+// own APIs (its pickers), and the routers and the concept compose as one graph, so the package installs and serves a
+// Workspace across the three.
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -173,13 +174,13 @@ describe('planning the ai-workspace example', () => {
     ]);
   });
 
-  it('compiles the module, whose documents all go to the graph and are parsed until it composes', () => {
+  it('compiles the module against the graph, its default, and the llm and mcp slots', () => {
     const [module] = plan.modules;
     expect(module?.compile.errors).toEqual([]);
-    expect(module?.upstreams.map((upstream) => [upstream.alias, upstream.graphKey])).toEqual([['ai', 'ai']]);
+    expect(module?.upstreams.map((upstream) => upstream.alias)).toEqual(['ai', 'llm', 'mcp']);
   });
 
-  it("compiles the module's documents against the API the concept generates, its list query included", async () => {
+  it("compiles the module's documents against the API the concept generates and each picker's router", async () => {
     const [concept, module] = [plan.concepts[0], plan.modules[0]];
     // Generating reads the documents without validating them, so it names what the concept would serve.
     const conceptApi = buildSchema(generateConceptSdl([conceptSchema.parse(concept?.definition)], routerSchemas()));
@@ -187,7 +188,11 @@ describe('planning the ai-workspace example', () => {
     const result = await compileModule({
       source: module?.source ?? '',
       fileName: 'workspaces',
-      upstreams: [{ alias: 'ai', schema: conceptApi }],
+      upstreams: [
+        { alias: 'ai', schema: conceptApi },
+        { alias: 'llm', schema: buildSchema(sdls.get('llm-router') ?? '') },
+        { alias: 'mcp', schema: buildSchema(sdls.get('mcp-router') ?? '') },
+      ],
       allowedImports: await loadAllowedImports(),
     });
     expect(result.errors).toEqual([]);
