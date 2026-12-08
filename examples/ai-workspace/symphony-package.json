@@ -149,21 +149,21 @@
     {
       "key": "workspaces",
       "file": "modules/workspaces.tsx",
-      "name": "AI workspaces",
+      "name": "Workspaces",
       "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them, with the agents, pools, providers and MCP servers each uses, and its agent-router keys.",
       "upstreams": ["ai", "llm", "mcp", "agents"]
     },
     {
       "key": "llm-providers",
       "file": "modules/llm-providers.tsx",
-      "name": "LLM providers",
+      "name": "Models",
       "description": "llm-router's providers (base URL, API key, headers) and pools (strategy and targets): what the workspace form picks from.",
       "upstreams": ["llm"]
     },
     {
       "key": "mcp-servers",
       "file": "modules/mcp-servers.tsx",
-      "name": "MCP servers",
+      "name": "Tools",
       "description": "mcp-router's servers: install from a registry, npm, PyPI, a program or an HTTP address; edit, restart, turn on or off, delete, and check sign-in.",
       "upstreams": ["mcp"]
     },
@@ -196,7 +196,8 @@
           "module": "agent-setup",
           "fullWidth": true
         }
-      ]
+      ],
+      "layout": "tabs"
     }
   ]
 }

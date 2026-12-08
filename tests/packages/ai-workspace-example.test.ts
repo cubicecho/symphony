@@ -169,12 +169,17 @@ describe('planning the ai-workspace example', () => {
     expect(made).toEqual([
       ['ai-workspace-ai', PackageAction.Create],
       ['Workspace', PackageAction.Create],
-      ['AI workspaces', PackageAction.Create],
-      ['LLM providers', PackageAction.Create],
-      ['MCP servers', PackageAction.Create],
+      ['Workspaces', PackageAction.Create],
+      ['Models', PackageAction.Create],
+      ['Tools', PackageAction.Create],
       ['Agents', PackageAction.Create],
       ['AI workspaces', PackageAction.Create],
     ]);
+  });
+
+  it('shows the four modules as tabs, Workspaces first', () => {
+    const [page] = plan.pages;
+    expect(page?.layout).toBe('tabs');
   });
 
   it('compiles the setup modules against their own router', () => {
@@ -182,8 +187,8 @@ describe('planning the ai-workspace example', () => {
       .slice(1)
       .map((one) => [one.name, one.upstreams.map((upstream) => upstream.alias), one.compile.errors]);
     expect(setup).toEqual([
-      ['LLM providers', ['llm'], []],
-      ['MCP servers', ['mcp'], []],
+      ['Models', ['llm'], []],
+      ['Tools', ['mcp'], []],
       ['Agents', ['agents'], []],
     ]);
   });

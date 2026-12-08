@@ -10,25 +10,21 @@ import { FormField } from '@/components/form-field';
 import { List } from '@/components/list';
 import { ListItem } from '@/components/list-item';
 import { LoadState } from '@/components/load-state';
-import { PasswordInput } from '@/components/password-input';
-import { Section } from '@/components/section';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Plus } from '@/components/ui/icons';
+import { Pencil, Plus, Trash2 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
-// agent-router's providers and agents, and the models agents may name: each provider's and each worker's, as
-// `<provider>/<model>`. A provider's key is never served, only whether one is stored. agent-router refuses a query that
-// costs over 50000, rows times fields, which this stays well under.
+// agent-router's agents, its providers (to see whether the shared one is there yet), and the models agents may name,
+// as `<provider>/<model>`. agent-router refuses a query that costs over 50000, rows times fields, which this stays well
+// under.
 const SETUP = gql`
   query AgentSetup {
-    providers(limit: 100, orderBy: { name: { direction: asc, priority: 1 } }) {
-      id
+    providers(limit: 100) {
       name
       baseUrl
-      apiKeySet
     }
     agents(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
       id
@@ -47,18 +43,12 @@ const SETUP = gql`
   }
 `;
 
-// Adds the provider named $name, or changes it. $apiKey left out keeps the stored key; an empty string removes it.
+// Adds the provider named $name, or moves it to $baseUrl. Its stored key, if any, is kept.
 const SET_PROVIDER = gql`
-  mutation SetProvider($name: String!, $baseUrl: String!, $apiKey: String) {
-    setProvider(name: $name, baseUrl: $baseUrl, apiKey: $apiKey) {
+  mutation SetProvider($name: String!, $baseUrl: String!) {
+    setProvider(name: $name, baseUrl: $baseUrl) {
       id
     }
-  }
-`;
-
-const DELETE_PROVIDER = gql`
-  mutation DeleteProvider($name: String!) {
-    deleteProvider(name: $name)
   }
 `;
 
@@ -94,27 +84,38 @@ const AGENT_SPEC = 'cubicecho.agent/2';
 /** The name of the prompt part a new agent's system prompt is saved as. */
 const IDENTITY_PART = 'identity';
 
-/** The rule agent-router checks a provider's or an agent's name against, so the form can say so first. */
+/** The rule agent-router checks an agent's name against, so the form can say so first. */
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
 const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit.';
 
-const URL_PATTERN = /^https?:\/\/\S+$/;
-
 /**
- * llm-router as agent-router's provider, at its address inside the ai-router stack: agent-router reaches it there,
- * not through Symphony. A module cannot learn an upstream's address, so another setup changes it in the form.
+ * The provider every agent's shared models come from: llm-router's /v1, at its address inside the ai-router stack,
+ * which is where agent-router reaches it. Made on the first save of an agent, so nobody has to set it up.
  */
-const LLM_ROUTER: Pick<Provider, 'name' | 'baseUrl'> = { name: 'llm-router', baseUrl: 'http://llm-router:3000/v1' };
+const SHARED_PROVIDER: Provider = { name: 'llm-router', baseUrl: 'http://llm-router:3000/v1' };
 
-/** A provider whose address is llm-router's host, whichever path it takes (`/v1`, or one workspace's `/w/<slug>/v1`). */
-const LLM_ROUTER_HOST = /^https?:\/\/llm-router[:/]/;
+/** A workspace's own provider is `llm-<slug>`, at llm-router's `/w/<slug>/v1`, as the workspace form links it. */
+const WORKSPACE_PROVIDER = /^llm-(.+)$/;
 
 interface Provider {
-  id: string;
   name: string;
   baseUrl: string;
-  apiKeySet: boolean;
+}
+
+interface OfferedModel {
+  ref: string;
+  available: boolean;
+}
+
+/** One row of the model picker, as `Combobox` takes it. */
+interface ModelOption {
+  value: string;
+  label: string;
+  group: string;
+  keywords?: string[];
+  hint: string | undefined;
+  className: string;
 }
 
 /** One part of an agent's prompt, as its document holds it. */
@@ -141,13 +142,7 @@ interface Agent {
 interface Setup {
   providers: Provider[];
   agents: Agent[];
-  offeredModels: { ref: string; available: boolean }[];
-}
-
-interface ProviderDraft {
-  name: string;
-  baseUrl: string;
-  apiKey: string;
+  offeredModels: OfferedModel[];
 }
 
 interface AgentDraft {
@@ -233,174 +228,86 @@ function documentOf(draft: AgentDraft, agent: Agent | null): AgentDocument {
 }
 
 /**
- * Adds or edits a provider: an OpenAI-compatible model server agent-router's agents call, usually llm-router.
+ * Turns the models agents may name into the picker's options: the shared ones first, then each workspace's own under
+ * its own heading, then anything else agent-router offers.
  *
- * @param props - The provider being edited (null to add one), and what to do when done.
- * @returns The form.
+ * @param models - What agent-router offers, as `<provider>/<model>`.
+ * @returns The options, in that order.
  */
-function ProviderForm({
-  provider,
-  preset,
-  onDone,
-}: {
-  provider: Provider | null;
-  preset?: Pick<Provider, 'name' | 'baseUrl'> | undefined;
-  onDone: () => void;
-}) {
-  const [initial] = useState<ProviderDraft>({
-    name: provider?.name ?? preset?.name ?? '',
-    baseUrl: provider?.baseUrl ?? preset?.baseUrl ?? '',
-    apiKey: '',
-  });
-  const [draft, setDraft] = useState<ProviderDraft>(initial);
-  const [error, setError] = useState<string | null>(null);
-  const save = useMutation(SET_PROVIDER);
-  const set = (patch: Partial<ProviderDraft>) => setDraft({ ...draft, ...patch });
-  const isEdit = provider !== null;
-  const isChanged = JSON.stringify(draft) !== JSON.stringify(initial);
-  const urlError =
-    draft.baseUrl.trim() === '' || URL_PATTERN.test(draft.baseUrl.trim()) ? undefined : 'An http or https URL.';
-  const isReady =
-    draft.name.trim() !== '' &&
-    draft.baseUrl.trim() !== '' &&
-    nameError(draft.name) === undefined &&
-    urlError === undefined;
-
-  // The key is sent only when one is typed: left out, agent-router keeps the stored one, and '' removes it.
-  const submit = async (apiKey: string | undefined) => {
-    setError(null);
-    try {
-      await save.mutate({ name: draft.name.trim(), baseUrl: draft.baseUrl.trim(), apiKey });
-      onDone();
-    } catch (thrown) {
-      setError(messageOf(thrown));
+function modelOptionsOf(models: OfferedModel[]): ModelOption[] {
+  const shared: ModelOption[] = [];
+  const workspaces: ModelOption[] = [];
+  const others: ModelOption[] = [];
+  for (const { ref, available } of models) {
+    const slash = ref.indexOf('/');
+    const provider = ref.slice(0, slash);
+    const model = ref.slice(slash + 1);
+    const workspace = WORKSPACE_PROVIDER.exec(provider)?.[1];
+    const hint = available ? undefined : 'No worker free now';
+    if (provider === SHARED_PROVIDER.name) {
+      shared.push({ value: ref, label: model, group: 'Shared', keywords: [ref], hint, className: 'font-mono' });
+    } else if (workspace === undefined) {
+      others.push({ value: ref, label: ref, group: 'Other', hint, className: 'font-mono' });
+    } else {
+      workspaces.push({
+        value: ref,
+        label: `${model} (workspace ${workspace})`,
+        group: `Only in workspace ${workspace}`,
+        keywords: [ref],
+        hint,
+        className: 'font-mono',
+      });
     }
-  };
-
-  return (
-    <DialogLayout
-      open
-      onOpenChange={(isOpen) => {
-        if (isOpen === false) {
-          onDone();
-        }
-      }}
-      title={isEdit ? `Edit ${provider.name}` : 'New provider'}
-      description="A model server agent-router's agents call: anything that speaks OpenAI's API."
-      hasUnsavedChanges={isChanged && save.isPending === false}
-      contentSlot={
-        <div className="flex flex-col gap-3">
-          <FormField
-            label="Name"
-            required
-            description={
-              isEdit
-                ? 'A provider is kept by its name, so it cannot be renamed.'
-                : 'Agents name its models as <name>/<model>.'
-            }
-            error={nameError(draft.name)}
-            controlSlot={(props) => (
-              <Input {...props} value={draft.name} disabled={isEdit} onChangeText={(name) => set({ name })} />
-            )}
-          />
-          <FormField
-            label="Base URL"
-            required
-            description="Its OpenAI address, /v1 included. To call llm-router from inside the stack: http://llm-router:3000/v1, or http://llm-router:3000/w/<slug>/v1 for one workspace's models."
-            error={urlError}
-            controlSlot={(props) => (
-              <Input
-                {...props}
-                placeholder="http://llm-router:3000/v1"
-                value={draft.baseUrl}
-                onChangeText={(baseUrl) => set({ baseUrl })}
-              />
-            )}
-          />
-          <FormField
-            label="API key"
-            description={
-              provider?.apiKeySet
-                ? 'A key is stored. Leave this blank to keep it, or type a new one to replace it. It is never shown again.'
-                : 'Sent as Authorization: Bearer with every call to it. Storing one needs AGENT_ROUTER_SECRET_KEY on agent-router.'
-            }
-            controlSlot={(props) => (
-              <PasswordInput
-                {...props}
-                autoComplete="off"
-                placeholder={provider?.apiKeySet ? 'Stored: leave blank to keep it' : 'None'}
-                showLabel="Show API key"
-                hideLabel="Hide API key"
-                value={draft.apiKey}
-                onChangeText={(apiKey) => set({ apiKey })}
-              />
-            )}
-          />
-          {error === null ? null : <Alert variant="destructive" title="Not saved" description={error} />}
-        </div>
-      }
-      footerActionsSlot={(close) => (
-        <>
-          {provider?.apiKeySet ? (
-            <ConfirmButton
-              variant="destructive-outline"
-              content="Clear key"
-              title={`Clear ${provider.name}'s key?`}
-              description="Its calls go out with no Authorization header. Your other changes here are saved with it."
-              confirmLabel="Clear key"
-              disabled={isReady === false}
-              loading={save.isPending}
-              onConfirm={() => submit('')}
-            />
-          ) : null}
-          <Button variant="outline" content="Cancel" onClick={close} />
-          <Button
-            variant="positive"
-            content={isEdit ? 'Save changes' : 'Add provider'}
-            loading={save.isPending}
-            disabled={isReady === false || (isEdit && isChanged === false)}
-            onClick={() => submit(draft.apiKey.trim() === '' ? undefined : draft.apiKey.trim())}
-          />
-        </>
-      )}
-    />
-  );
+  }
+  workspaces.sort((a, b) => a.group.localeCompare(b.group));
+  return [...shared, ...workspaces, ...others];
 }
 
 /**
  * Adds or edits an agent: its name (the model an app asks for), the model it calls, and its system prompt. An edit
- * saves a new revision, which goes live at once.
+ * saves a new revision, which goes live at once. Either first makes sure the shared provider is there, at its address,
+ * so the shared models resolve.
  *
- * @param props - The agent being edited (null to add one), the models it may name, and what to do when done.
+ * @param props - The agent being edited (null to add one), the models it may name, the shared provider as agent-router
+ * has it (undefined when it has none), and what to do when done.
  * @returns The form.
  */
 function AgentForm({
   agent,
   models,
+  sharedProvider,
   onDone,
 }: {
   agent: Agent | null;
-  models: Setup['offeredModels'];
+  models: OfferedModel[];
+  sharedProvider: Provider | undefined;
   onDone: () => void;
 }) {
-  const [initial] = useState<AgentDraft>(agentDraftOf(agent));
+  const options = modelOptionsOf(models);
+  const hasShared = options.some((option) => option.group === 'Shared');
+  const [initial] = useState<AgentDraft>(() => {
+    const draft = agentDraftOf(agent);
+    const suggested = hasShared ? options[0]?.value : undefined;
+    return agent === null && suggested !== undefined ? { ...draft, model: suggested } : draft;
+  });
   const [draft, setDraft] = useState<AgentDraft>(initial);
   const [error, setError] = useState<string | null>(null);
+  const linkShared = useMutation(SET_PROVIDER);
   const create = useMutation(CREATE_AGENT);
   const saveRevision = useMutation(SAVE_AGENT);
-  const isSaving = create.isPending || saveRevision.isPending;
+  const isSaving = linkShared.isPending || create.isPending || saveRevision.isPending;
   const set = (patch: Partial<AgentDraft>) => setDraft({ ...draft, ...patch });
   const isEdit = agent !== null;
   const isChanged = JSON.stringify(draft) !== JSON.stringify(initial);
   const isReady = draft.name.trim() !== '' && draft.model.trim() !== '' && nameError(draft.name) === undefined;
-  const options = models.map((model) => ({
-    value: model.ref,
-    label: `${model.ref}${model.available ? '' : ' (no worker free now)'}`,
-  }));
+  const isSharedLinked = sharedProvider?.baseUrl === SHARED_PROVIDER.baseUrl;
 
   const submit = async () => {
     setError(null);
     try {
+      if (isSharedLinked === false) {
+        await linkShared.mutate({ ...SHARED_PROVIDER });
+      }
       const document = documentOf(draft, agent);
       if (agent === null) {
         await create.mutate({ document });
@@ -409,7 +316,7 @@ function AgentForm({
       }
       onDone();
     } catch (thrown) {
-      setError(messageOf(thrown));
+      setError(`Couldn't save in agent-router: ${messageOf(thrown)}`);
     }
   };
 
@@ -423,7 +330,7 @@ function AgentForm({
       }}
       size="lg"
       title={isEdit ? `Edit ${agent.name}` : 'New agent'}
-      description="An agent is what an OpenAI client asks for by name on agent-router's /v1."
+      description="Apps ask for an agent by its name, as the model on /v1."
       hasUnsavedChanges={isChanged && isSaving === false}
       contentSlot={
         <div className="flex flex-col gap-3">
@@ -451,7 +358,11 @@ function AgentForm({
           <FormField
             label="Model"
             required
-            description="<provider>/<model>: a provider above and one of its models. A model nothing offers saves, but its runs fail."
+            description={
+              hasShared
+                ? "Shared models run in every workspace; a workspace's own run only there. A model nothing offers saves, but its runs fail."
+                : 'Models appear once the first agent is saved. Until then, type one as <provider>/<model>.'
+            }
             controlSlot={(props) => (
               <Combobox
                 {...props}
@@ -496,41 +407,6 @@ function AgentForm({
 }
 
 /**
- * One provider: its name, address and whether a key is stored, with Edit and Delete.
- *
- * @param props - The provider, and what to do to edit it.
- * @returns The row.
- */
-function ProviderRow({ provider, onEdit }: { provider: Provider; onEdit: (provider: Provider) => void }) {
-  const remove = useMutation(DELETE_PROVIDER);
-  return (
-    <ListItem
-      title={provider.name}
-      description={provider.baseUrl}
-      meta={
-        <Badge variant={provider.apiKeySet ? 'positive-soft' : 'outline'}>
-          {provider.apiKeySet ? 'Key set' : 'No key'}
-        </Badge>
-      }
-      actionSlot={
-        <span className="flex gap-1">
-          <Button variant="outline" size="xs" content="Edit" onClick={() => onEdit(provider)} />
-          <ConfirmButton
-            variant="destructive-outline"
-            size="xs"
-            content="Delete"
-            title={`Delete ${provider.name}?`}
-            description="The agents naming it stop running."
-            loading={remove.isPending}
-            onConfirm={() => remove.mutate({ name: provider.name })}
-          />
-        </span>
-      }
-    />
-  );
-}
-
-/**
  * One agent: its name, the model it calls and its live revision's warnings, with Edit and Delete.
  *
  * @param props - The agent, and what to do to edit it.
@@ -540,12 +416,11 @@ function AgentRow({ agent, onEdit }: { agent: Agent; onEdit: (agent: Agent) => v
   const remove = useMutation(DELETE_AGENT);
   const document = agent.liveRevision?.document;
   const warnings = agent.liveRevision?.warnings ?? [];
+  const displayName = document?.name === agent.name ? null : document?.name;
   return (
     <ListItem
       title={agent.name}
-      description={[document?.name === agent.name ? null : document?.name, document?.model?.model, ...warnings]
-        .filter(Boolean)
-        .join(' · ')}
+      description={[displayName, document?.model?.model, ...warnings].filter(Boolean).join(' · ')}
       meta={
         <span className="flex gap-1">
           {warnings.length === 0 ? null : <Badge variant="warning-soft">Warnings</Badge>}
@@ -554,11 +429,18 @@ function AgentRow({ agent, onEdit }: { agent: Agent; onEdit: (agent: Agent) => v
       }
       actionSlot={
         <span className="flex gap-1">
-          <Button variant="outline" size="xs" content="Edit" onClick={() => onEdit(agent)} />
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`Edit ${agent.name}`}
+            iconSlot={<Pencil />}
+            onClick={() => onEdit(agent)}
+          />
           <ConfirmButton
             variant="destructive-outline"
-            size="xs"
-            content="Delete"
+            size="icon-sm"
+            aria-label={`Delete ${agent.name}`}
+            iconSlot={<Trash2 />}
             title={`Delete ${agent.name}?`}
             description="Apps asking for it are refused, and it leaves every workspace that may run it."
             loading={remove.isPending}
@@ -571,140 +453,48 @@ function AgentRow({ agent, onEdit }: { agent: Agent; onEdit: (agent: Agent) => v
 }
 
 /**
- * agent-router's providers and agents: what the workspace form's agent picker chooses from, with forms to add, edit
- * and delete each.
+ * The agents a workspace may run, each a model on /v1 by its name, with forms to add, edit and delete them.
  *
  * @returns The module.
  */
-/**
- * One press to make llm-router agent-router's provider, at its address in the stack; the form for any other address.
- *
- * @param props - What to do to open the provider form at llm-router's address.
- * @returns The offer.
- */
-function LinkLlmRouter({ onOtherAddress }: { onOtherAddress: () => void }) {
-  const link = useMutation(SET_PROVIDER);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
-    setError(null);
-    try {
-      await link.mutate({ ...LLM_ROUTER });
-    } catch (thrown) {
-      setError(messageOf(thrown));
-    }
-  };
-  return (
-    <Alert
-      variant={error === null ? 'info' : 'destructive'}
-      title={error === null ? 'Link llm-router' : 'Not linked'}
-      description={
-        error ??
-        `Makes llm-router agent-router's provider, at ${LLM_ROUTER.baseUrl}: its address inside the ai-router stack. Its pools and providers then serve the agents' models.`
-      }
-      actionSlot={
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" content="Other address…" onClick={onOtherAddress} />
-          <Button
-            variant="info"
-            size="sm"
-            content="Link llm-router"
-            loading={link.isPending}
-            loadingLabel="Linking…"
-            onClick={submit}
-          />
-        </div>
-      }
-    />
-  );
-}
-
 export default function AgentSetup() {
-  const [editingProvider, setEditingProvider] = useState<Provider | 'new' | 'llm-router' | null>(null);
-  const [editingAgent, setEditingAgent] = useState<Agent | 'new' | null>(null);
+  const [editing, setEditing] = useState<Agent | 'new' | null>(null);
   const query = useQuery<Setup>(SETUP);
-  const providers = query.data?.providers ?? [];
   const agents = query.data?.agents ?? [];
-  // Until agent-router answers, LoadState says why, and neither list claims to be empty.
+  // Until agent-router answers, LoadState says why, and the list doesn't claim to be empty.
   const isLoaded = query.data !== undefined;
-  const isLinked = providers.some((provider) => LLM_ROUTER_HOST.test(provider.baseUrl));
   return (
     <CardLayout
       title="Agents"
-      description="agent-router's model providers, and the agents a workspace may run on its OpenAI-compatible /v1."
+      description="Each is a model on /v1 by its name. A workspace picks the ones it may run."
+      actionSlot={
+        <Button
+          variant="info-outline"
+          size="sm"
+          iconSlot={<Plus />}
+          content="New agent"
+          onClick={() => setEditing('new')}
+        />
+      }
       contentSlot={
-        <div className="flex flex-col gap-6">
-          {editingProvider === null ? null : (
-            <ProviderForm
-              provider={typeof editingProvider === 'string' ? null : editingProvider}
-              preset={editingProvider === 'llm-router' ? LLM_ROUTER : undefined}
-              onDone={() => setEditingProvider(null)}
-            />
-          )}
-          {editingAgent === null ? null : (
+        <div className="flex flex-col gap-3">
+          {editing === null ? null : (
             <AgentForm
-              agent={editingAgent === 'new' ? null : editingAgent}
+              agent={editing === 'new' ? null : editing}
               models={query.data?.offeredModels ?? []}
-              onDone={() => setEditingAgent(null)}
+              sharedProvider={query.data?.providers.find((provider) => provider.name === SHARED_PROVIDER.name)}
+              onDone={() => setEditing(null)}
             />
           )}
-          <LoadState query={query} what="agent-router's providers and agents" count={1} compact />
-          <Section
-            level={2}
-            title="Providers"
-            description="Where agents' models come from, usually llm-router. Until one is set, no agent can run."
-            actionSlot={
-              <Button
-                variant="positive-outline"
-                size="sm"
-                iconSlot={<Plus />}
-                content="New provider"
-                onClick={() => setEditingProvider('new')}
-              />
-            }
-            contentSlot={
-              <div className="flex flex-col gap-3">
-                {isLoaded && isLinked === false ? (
-                  <LinkLlmRouter onOtherAddress={() => setEditingProvider('llm-router')} />
-                ) : null}
-                {isLoaded && providers.length === 0 ? (
-                  <EmptyState compact title="No providers yet." />
-                ) : (
-                  <List
-                    label="Providers"
-                    contentSlot={providers.map((provider) => (
-                      <ProviderRow key={provider.id} provider={provider} onEdit={setEditingProvider} />
-                    ))}
-                  />
-                )}
-              </div>
-            }
-          />
-          <Section
-            level={2}
-            title="Agents"
-            description="Each is a model on /v1, by its name. Give a workspace the ones it may run in its edit form."
-            actionSlot={
-              <Button
-                variant="positive-outline"
-                size="sm"
-                iconSlot={<Plus />}
-                content="New agent"
-                onClick={() => setEditingAgent('new')}
-              />
-            }
-            contentSlot={
-              isLoaded && agents.length === 0 ? (
-                <EmptyState compact title="No agents yet." />
-              ) : (
-                <List
-                  label="Agents"
-                  contentSlot={agents.map((agent) => (
-                    <AgentRow key={agent.id} agent={agent} onEdit={setEditingAgent} />
-                  ))}
-                />
-              )
-            }
-          />
+          <LoadState query={query} what="the agents" count={1} compact />
+          {isLoaded && agents.length === 0 ? (
+            <EmptyState compact title="No agents yet." />
+          ) : (
+            <List
+              label="Agents"
+              contentSlot={agents.map((agent) => <AgentRow key={agent.id} agent={agent} onEdit={setEditing} />)}
+            />
+          )}
         </div>
       }
     />

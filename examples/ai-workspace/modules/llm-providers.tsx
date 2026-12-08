@@ -15,8 +15,11 @@ import { Section } from '@/components/section';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, ChevronUp, Plus, Trash2 } from '@/components/ui/icons';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ChevronDown, ChevronUp, Ellipsis, KeyRound, Pencil, Plus, Trash2 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
+import { Switch } from '@/components/ui/switch';
 import { SwitchField } from '@/components/ui/switch-field';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -284,7 +287,55 @@ function messageOf(thrown: unknown): string {
 }
 
 /**
- * Adds or edits a provider: a model server llm-router forwards to, its address, headers, key and switch.
+ * Says why llm-router refused a change, naming it so a failure still says which service refused.
+ *
+ * @param thrown - What the change threw.
+ * @returns The line to show.
+ */
+function refusalOf(thrown: unknown): string {
+  return `Couldn't save in llm-router: ${messageOf(thrown)}`;
+}
+
+/**
+ * Runs a change made from a row, and reports a refusal, since a row has no form to show it in.
+ *
+ * @param change - The change.
+ * @param onError - Told the refusal, or null as the change starts.
+ * @returns Once the change has settled.
+ */
+async function changeFromRow(change: () => Promise<unknown>, onError: (error: string | null) => void): Promise<void> {
+  onError(null);
+  try {
+    await change();
+  } catch (thrown) {
+    onError(refusalOf(thrown));
+  }
+}
+
+/**
+ * A provider's values as they are now, to save it again with one of them changed.
+ *
+ * @param provider - The provider.
+ * @returns Its saved values.
+ */
+function providerValuesOf(provider: Provider) {
+  const { name, displayName, baseUrl, headers, description, enabled } = provider;
+  return { name, displayName, baseUrl, headers, description, enabled };
+}
+
+/**
+ * A pool's values as they are now, to save it again with one of them changed. Its targets are not among them.
+ *
+ * @param pool - The pool.
+ * @returns Its saved values.
+ */
+function poolValuesOf(pool: Pool) {
+  const { name, displayName, strategy, affinity, maxLoadFactor, description, enabled } = pool;
+  return { name, displayName, strategy, affinity, maxLoadFactor, description, enabled };
+}
+
+/**
+ * Adds or edits a provider: a model server calls are forwarded to, its address, headers, key and switch.
  *
  * @param props - The provider being edited (null to add one), and what to do when done.
  * @returns The form.
@@ -308,13 +359,13 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
     urlError === undefined &&
     headersError === undefined;
 
-  // The key is sent only when one is typed: left out, llm-router keeps the stored one.
-  const submit = async (apiKey: string | null | undefined) => {
+  const submit = async () => {
     setError(null);
     try {
       await save.mutate({
         name: provider?.name,
-        apiKey,
+        // Sent only when one is typed: left out, llm-router keeps the stored key.
+        apiKey: draft.apiKey.trim() === '' ? undefined : draft.apiKey.trim(),
         values: {
           name: draft.name.trim(),
           displayName: draft.displayName.trim() === '' ? null : draft.displayName.trim(),
@@ -326,7 +377,7 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
       });
       onDone();
     } catch (thrown) {
-      setError(messageOf(thrown));
+      setError(refusalOf(thrown));
     }
   };
 
@@ -338,9 +389,9 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
           onDone();
         }
       }}
-      size="lg"
+      size="md"
       title={isEdit ? `Edit ${provider.name}` : 'New provider'}
-      description="A model server llm-router forwards to: anything that speaks OpenAI's API."
+      description="A model server calls are forwarded to: anything that speaks OpenAI's API."
       hasUnsavedChanges={isChanged && save.isPending === false}
       contentSlot={
         <div className="flex flex-col gap-3">
@@ -380,7 +431,7 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
             label="API key"
             description={
               provider?.apiKeySet
-                ? 'A key is stored. Leave this blank to keep it, or type a new one to replace it. It is never shown again.'
+                ? "A key is stored. Leave this blank to keep it, or type a new one to replace it. Clear it from the row's ⋯ menu."
                 : 'Sent as Authorization: Bearer with every call to it. Once saved it is never shown again.'
             }
             controlSlot={(props) => (
@@ -432,25 +483,13 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
       }
       footerActionsSlot={(close) => (
         <>
-          {provider?.apiKeySet ? (
-            <ConfirmButton
-              variant="destructive-outline"
-              content="Clear key"
-              title={`Clear ${provider.name}'s key?`}
-              description="Its calls go out with no Authorization header, so a server that needs the key refuses them until one is saved again. Your other changes here are saved with it."
-              confirmLabel="Clear key"
-              disabled={isReady === false}
-              loading={save.isPending}
-              onConfirm={() => submit(null)}
-            />
-          ) : null}
           <Button variant="outline" content="Cancel" onClick={close} />
           <Button
             variant="positive"
             content={isEdit ? 'Save changes' : 'Add provider'}
             loading={save.isPending}
             disabled={isReady === false || (isEdit && isChanged === false)}
-            onClick={() => submit(draft.apiKey.trim() === '' ? undefined : draft.apiKey.trim())}
+            onClick={submit}
           />
         </>
       )}
@@ -507,11 +546,11 @@ function TargetsField({
     <Section
       level={3}
       title="Targets"
-      description="Where a call to this pool may go, picked by its strategy. List a target twice to give it twice the calls."
+      description="Where a call to this pool may go, picked by its strategy. List a target twice to give it twice the calls; with none, calls naming it are refused."
       contentSlot={
         <div className="flex flex-col gap-3">
           {targets.length === 0 ? (
-            <EmptyState compact title="No targets yet, so calls naming it are refused. Add one below." />
+            <EmptyState compact title="No targets yet." />
           ) : (
             <List
               label="Targets"
@@ -637,7 +676,7 @@ function PoolForm({ pool, providers, onDone }: { pool: Pool | null; providers: P
       });
       onDone();
     } catch (thrown) {
-      setError(messageOf(thrown));
+      setError(refusalOf(thrown));
     }
   };
 
@@ -744,7 +783,7 @@ function PoolForm({ pool, providers, onDone }: { pool: Pool | null; providers: P
             <Alert
               variant="warning"
               title={`Only the first ${MAX_TARGETS} targets are shown`}
-              description="Saving would drop the rest, so edit this pool in llm-router's own UI."
+              description="Saving would drop the rest, so this pool can't be edited here."
             />
           ) : null}
           {error === null ? null : <Alert variant="destructive" title="Not saved" description={error} />}
@@ -767,37 +806,95 @@ function PoolForm({ pool, providers, onDone }: { pool: Pool | null; providers: P
 }
 
 /**
- * One provider: its name, address and state, with Edit and Delete.
+ * One provider: its name, address and key, its on/off switch, Edit and Delete, and Clear key in a ⋯ menu when a key
+ * is stored.
  *
- * @param props - The provider, and what to do to edit it.
+ * @param props - The provider, what to do to edit it, and where to report a refused change.
  * @returns The row.
  */
-function ProviderRow({ provider, onEdit }: { provider: Provider; onEdit: (provider: Provider) => void }) {
+function ProviderRow({
+  provider,
+  onEdit,
+  onError,
+}: {
+  provider: Provider;
+  onEdit: (provider: Provider) => void;
+  onError: (error: string | null) => void;
+}) {
+  const save = useMutation(SAVE_PROVIDER);
   const remove = useMutation(DELETE_PROVIDER);
+  const [isClearing, setIsClearing] = useState(false);
+  const { name } = provider;
+  // apiKey left out keeps the stored key; null removes it.
+  const saveWith = (patch: { enabled?: boolean; apiKey?: null }) =>
+    changeFromRow(
+      () =>
+        save.mutate({
+          name,
+          values: { ...providerValuesOf(provider), enabled: patch.enabled ?? provider.enabled },
+          apiKey: patch.apiKey,
+        }),
+      onError,
+    );
   return (
     <ListItem
-      title={provider.displayName ?? provider.name}
-      description={[provider.displayName === null ? null : provider.name, provider.baseUrl].filter(Boolean).join(' · ')}
+      title={provider.displayName ?? name}
+      description={[provider.displayName === null ? null : name, provider.baseUrl].filter(Boolean).join(' · ')}
       meta={
-        <span className="flex gap-1">
-          {provider.enabled ? null : <Badge variant="warning-soft">Off</Badge>}
-          <Badge variant={provider.apiKeySet ? 'positive-soft' : 'outline'}>
-            {provider.apiKeySet ? 'Key set' : 'No key'}
-          </Badge>
-        </span>
+        <Badge variant={provider.apiKeySet ? 'positive-soft' : 'outline'}>
+          {provider.apiKeySet ? 'Key set' : 'No key'}
+        </Badge>
       }
       actionSlot={
-        <span className="flex gap-1">
-          <Button variant="outline" size="xs" content="Edit" onClick={() => onEdit(provider)} />
+        <span className="flex items-center gap-1">
+          <Switch
+            aria-label={`${name} takes calls`}
+            hint="Takes calls"
+            checked={provider.enabled}
+            disabled={save.isPending}
+            onCheckedChange={(enabled) => saveWith({ enabled })}
+          />
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`Edit ${name}`}
+            iconSlot={<Pencil />}
+            onClick={() => onEdit(provider)}
+          />
           <ConfirmButton
-            variant="destructive-outline"
-            size="xs"
-            content="Delete"
-            title={`Delete ${provider.name}?`}
+            size="icon-sm"
+            aria-label={`Delete ${name}`}
+            iconSlot={<Trash2 />}
+            title={`Delete ${name}?`}
             description="Its models stop being served, it leaves every workspace and pool, and its usage counts go with it."
             loading={remove.isPending}
-            onConfirm={() => remove.mutate({ id: provider.id })}
+            onConfirm={() => changeFromRow(() => remove.mutate({ id: provider.id }), onError)}
           />
+          {provider.apiKeySet ? (
+            <>
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="outline" size="icon-sm" aria-label={`More for ${name}`} iconSlot={<Ellipsis />} />
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem
+                    iconSlot={<KeyRound />}
+                    label="Clear key"
+                    destructive
+                    onSelect={() => setIsClearing(true)}
+                  />
+                </MenuContent>
+              </Menu>
+              <ConfirmDialog
+                open={isClearing}
+                onOpenChange={setIsClearing}
+                title={`Clear ${name}'s key?`}
+                description="Its calls go out with no Authorization header, so a server that needs the key refuses them until one is saved again."
+                confirmLabel="Clear key"
+                onConfirm={() => saveWith({ apiKey: null })}
+              />
+            </>
+          ) : null}
         </span>
       }
     />
@@ -805,34 +902,60 @@ function ProviderRow({ provider, onEdit }: { provider: Provider; onEdit: (provid
 }
 
 /**
- * One pool: its name, how it places calls, and its targets, with Edit and Delete.
+ * One pool: its name, how it places calls, and its targets, with its on/off switch, Edit and Delete.
  *
- * @param props - The pool, every provider (to name its targets), and what to do to edit it.
+ * @param props - The pool, every provider (to name its targets), what to do to edit it, and where to report a
+ *   refused change.
  * @returns The row.
  */
-function PoolRow({ pool, providers, onEdit }: { pool: Pool; providers: Provider[]; onEdit: (pool: Pool) => void }) {
+function PoolRow({
+  pool,
+  providers,
+  onEdit,
+  onError,
+}: {
+  pool: Pool;
+  providers: Provider[];
+  onEdit: (pool: Pool) => void;
+  onError: (error: string | null) => void;
+}) {
+  const save = useMutation(SAVE_POOL);
   const remove = useMutation(DELETE_POOL);
+  const { name } = pool;
   const targets = pool.targets
     .map((target) => `${providers.find((one) => one.id === target.providerId)?.name ?? 'gone'}/${target.model}`)
     .join(', ');
+  // Targets left out are kept as they are, so the switch saves only the pool's values, however many targets it has.
+  const setEnabled = (enabled: boolean) =>
+    changeFromRow(() => save.mutate({ name, values: { ...poolValuesOf(pool), enabled } }), onError);
   return (
     <ListItem
-      title={pool.displayName ?? pool.name}
-      description={[pool.displayName === null ? null : pool.name, poolSummary(pool), targets]
-        .filter(Boolean)
-        .join(' · ')}
-      meta={pool.enabled ? undefined : <Badge variant="warning-soft">Off</Badge>}
+      title={pool.displayName ?? name}
+      description={[pool.displayName === null ? null : name, poolSummary(pool), targets].filter(Boolean).join(' · ')}
       actionSlot={
-        <span className="flex gap-1">
-          <Button variant="outline" size="xs" content="Edit" onClick={() => onEdit(pool)} />
+        <span className="flex items-center gap-1">
+          <Switch
+            aria-label={`${name} takes calls`}
+            hint="Takes calls"
+            checked={pool.enabled}
+            disabled={save.isPending}
+            onCheckedChange={setEnabled}
+          />
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`Edit ${name}`}
+            iconSlot={<Pencil />}
+            onClick={() => onEdit(pool)}
+          />
           <ConfirmButton
-            variant="destructive-outline"
-            size="xs"
-            content="Delete"
-            title={`Delete ${pool.name}?`}
+            size="icon-sm"
+            aria-label={`Delete ${name}`}
+            iconSlot={<Trash2 />}
+            title={`Delete ${name}?`}
             description="Calls naming it are refused, and it leaves every workspace that serves it."
             loading={remove.isPending}
-            onConfirm={() => remove.mutate({ id: pool.id })}
+            onConfirm={() => changeFromRow(() => remove.mutate({ id: pool.id }), onError)}
           />
         </span>
       }
@@ -841,14 +964,15 @@ function PoolRow({ pool, providers, onEdit }: { pool: Pool; providers: Provider[
 }
 
 /**
- * llm-router's providers and pools: what a workspace's llm-router pickers choose from, with forms to add, edit and
- * delete each.
+ * The Models tab: llm-router's providers and pools, what a workspace's model pickers choose from, with forms to add,
+ * edit and delete each and a switch to turn each on or off.
  *
  * @returns The module.
  */
 export default function LlmProviders() {
   const [editingProvider, setEditingProvider] = useState<Provider | 'new' | null>(null);
   const [editingPool, setEditingPool] = useState<Pool | 'new' | null>(null);
+  const [rowError, setRowError] = useState<string | null>(null);
   const query = useQuery<Setup>(SETUP);
   const providers = query.data?.providers ?? [];
   const pools = query.data?.pools ?? [];
@@ -856,8 +980,8 @@ export default function LlmProviders() {
   const isLoaded = query.data !== undefined;
   return (
     <CardLayout
-      title="LLM providers"
-      description="The model servers llm-router forwards to, and the pools that spread one model name over several of them."
+      title="Models"
+      description="Where models come from, and pools that spread one model name over several."
       contentSlot={
         <div className="flex flex-col gap-6">
           {editingProvider === null ? null : (
@@ -874,13 +998,14 @@ export default function LlmProviders() {
             />
           )}
           <LoadState query={query} what="llm-router's providers and pools" count={1} compact />
+          {rowError === null ? null : <Alert variant="destructive" title="Not saved" description={rowError} />}
           <Section
             level={2}
             title="Providers"
             description="Anything that speaks OpenAI's API. A workspace serves every model of the providers it picks."
             actionSlot={
               <Button
-                variant="positive-outline"
+                variant="info-outline"
                 size="sm"
                 iconSlot={<Plus />}
                 content="New provider"
@@ -894,7 +1019,12 @@ export default function LlmProviders() {
                 <List
                   label="Providers"
                   contentSlot={providers.map((provider) => (
-                    <ProviderRow key={provider.id} provider={provider} onEdit={setEditingProvider} />
+                    <ProviderRow
+                      key={provider.id}
+                      provider={provider}
+                      onEdit={setEditingProvider}
+                      onError={setRowError}
+                    />
                   ))}
                 />
               )
@@ -906,7 +1036,7 @@ export default function LlmProviders() {
             description="One model name served by several targets. A workspace serves each pool it picks, by name."
             actionSlot={
               <Button
-                variant="positive-outline"
+                variant="info-outline"
                 size="sm"
                 iconSlot={<Plus />}
                 content="New pool"
@@ -920,7 +1050,13 @@ export default function LlmProviders() {
                 <List
                   label="Pools"
                   contentSlot={pools.map((pool) => (
-                    <PoolRow key={pool.id} pool={pool} providers={providers} onEdit={setEditingPool} />
+                    <PoolRow
+                      key={pool.id}
+                      pool={pool}
+                      providers={providers}
+                      onEdit={setEditingPool}
+                      onError={setRowError}
+                    />
                   ))}
                 />
               )

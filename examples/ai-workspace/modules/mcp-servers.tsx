@@ -14,12 +14,15 @@ import { LoadState } from '@/components/load-state';
 import { PasswordInput } from '@/components/password-input';
 import { Section } from '@/components/section';
 import { Alert } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Ellipsis, KeyRound, LogOut, Pencil, Plus, RefreshCw, Trash2 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { SearchInput } from '@/components/ui/search-input';
 import { SegmentedButton, SegmentedGroup } from '@/components/ui/segmented';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
 // mcp-router's servers with their live state, and the registries a server can be installed from.
@@ -805,8 +808,8 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
         }
       }}
       size="lg"
-      title="Add an MCP server"
-      description="Installing from a registry, npm or PyPI downloads the package on mcp-router's host, which can take a minute."
+      title="New server"
+      description="Installing from a registry, npm or PyPI downloads the package, which can take a minute."
       hasUnsavedChanges={isChanged && install.isPending === false}
       contentSlot={
         <div className="flex flex-col gap-3">
@@ -821,7 +824,6 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
             <>
               <FormField
                 label="Registry"
-                description="Registries are added in mcp-router."
                 controlSlot={(props) => (
                   <Combobox
                     {...props}
@@ -886,7 +888,7 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
               <FormField
                 label="Command"
                 required
-                description="The program mcp-router starts, never through a shell."
+                description="The program to start, never through a shell."
                 controlSlot={(props) => (
                   <Input {...props} placeholder="npx" className="font-mono" value={command} onChangeText={setCommand} />
                 )}
@@ -912,7 +914,7 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
               <FormField
                 label="URL"
                 required
-                description="A streamable HTTP server that mcp-router passes calls on to."
+                description="A streamable HTTP server to pass calls on to."
                 controlSlot={(props) => (
                   <Input
                     {...props}
@@ -937,7 +939,7 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
                 clientSecret={clientSecret}
                 hasStoredSecret={false}
                 defaultOpen={false}
-                description="Most servers that ask for a sign-in register mcp-router on their own. Fill these in only for one that needs a client set up in advance."
+                description="Most servers that ask for a sign-in register a client on their own. Fill these in only for one that needs a client set up in advance."
                 onClientIdChange={setClientId}
                 onClientSecretChange={setClientSecret}
               />
@@ -970,7 +972,9 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
               onPairsChange={setEnv}
             />
           )}
-          {error === null ? null : <Alert variant="destructive" title="Not added" description={error} />}
+          {error === null ? null : (
+            <Alert variant="destructive" title="Not added" description={`Couldn't add it in mcp-router: ${error}`} />
+          )}
         </div>
       }
       footerActionsSlot={(close) => (
@@ -1148,7 +1152,7 @@ function EditForm({ server, runtime, onDone }: { server: Server; runtime: Runtim
                   <FormField
                     key="idle"
                     label="Stop when idle for"
-                    description="Seconds without a call. Left blank, mcp-router's default."
+                    description="Seconds without a call. Left blank, the default."
                     controlSlot={(props) => (
                       <Input {...props} type="number" min={1} value={idleSeconds} onChangeText={edit(setIdleSeconds)} />
                     )}
@@ -1193,7 +1197,9 @@ function EditForm({ server, runtime, onDone }: { server: Server; runtime: Runtim
               />
             </>
           )}
-          {error === null ? null : <Alert variant="destructive" title="Not saved" description={error} />}
+          {error === null ? null : (
+            <Alert variant="destructive" title="Not saved" description={`Couldn't save in mcp-router: ${error}`} />
+          )}
         </div>
       }
       footerActionsSlot={(close) => (
@@ -1212,8 +1218,13 @@ function EditForm({ server, runtime, onDone }: { server: Server; runtime: Runtim
   );
 }
 
+/** What the row's open question asks before it applies: turning the server off, or signing it out. */
+const Question = { TurnOff: 'turn-off', SignOut: 'sign-out' } as const;
+type Question = (typeof Question)[keyof typeof Question];
+
 /**
- * One server: what it is, how it runs, its live state and last error, and what can be done to it.
+ * One server: what it is, how it runs, its live state and last error, and what can be done to it. On and off is the
+ * switch, Edit and Delete are icon buttons, and Restart and the sign-in actions are in its ⋯ menu.
  *
  * @param props - The server, its live state, and what to do to edit it.
  * @returns The row.
@@ -1228,6 +1239,7 @@ function ServerRow({
   onEdit: (server: Server) => void;
 }) {
   const transport = transportOf(server.transport);
+  const [question, setQuestion] = useState<Question | null>(null);
   const switchOn = useMutation(UPDATE);
   const restart = useMutation(RESTART);
   const remove = useMutation(DELETE);
@@ -1238,99 +1250,119 @@ function ServerRow({
   const lastError = server.enabled ? (runtime?.lastError ?? null) : null;
   const tools = runtime?.toolCount == null ? null : `${runtime.toolCount} tools`;
   const signIn = oauth === null ? null : oauth.signedIn ? 'Signed in' : 'Not signed in';
+  const isSignedIn = oauth?.signedIn === true;
+  const canCheckSignIn = transport.type === STREAMABLE_HTTP && isSignedIn === false;
+  const setEnabled = (enabled: boolean) => settle(switchOn.mutate({ id: server.id, input: { enabled } }));
   return (
-    <ListItem
-      title={server.displayName ?? server.name}
-      description={
-        <span className="flex flex-col gap-1">
-          <span className="font-mono break-all">{describeTransport(transport)}</span>
-          <span>
-            {[describeSource(server.source), `/mcp/${server.name}`, tools, signIn].filter(Boolean).join(' · ')}
+    <>
+      <ListItem
+        title={server.displayName ?? server.name}
+        description={
+          <span className="flex flex-col gap-1">
+            <span className="font-mono break-all">{describeTransport(transport)}</span>
+            <span>
+              {[describeSource(server.source), `/mcp/${server.name}`, tools, signIn].filter(Boolean).join(' · ')}
+            </span>
+            {lastError === null ? null : <span className="text-negative">Last error: {lastError}</span>}
+            {failure === null ? null : (
+              <span className="text-negative">Couldn't change it in mcp-router: {failure.message}</span>
+            )}
           </span>
-          {lastError === null ? null : <span className="text-negative">Last error: {lastError}</span>}
-          {failure === null ? null : <span className="text-negative">{failure.message}</span>}
-        </span>
-      }
-      meta={
-        server.enabled ? (
-          runtime === undefined ? null : (
-            <StatusBadge status={runtime.state} statuses={STATES} />
-          )
-        ) : (
-          <Badge variant="outline">Off</Badge>
-        )
-      }
-      actionSlot={
-        <span className="flex flex-wrap justify-end gap-1">
-          <Button variant="outline" size="xs" content="Edit" onClick={() => onEdit(server)} />
-          <Button
-            variant="outline"
-            size="xs"
-            content="Restart"
-            loading={restart.isPending}
-            disabled={server.enabled === false}
-            onClick={() => settle(restart.mutate({ id: server.id }))}
-          />
-          {transport.type === STREAMABLE_HTTP && oauth?.signedIn !== true ? (
+        }
+        meta={server.enabled && runtime !== undefined ? <StatusBadge status={runtime.state} statuses={STATES} /> : null}
+        actionSlot={
+          <span className="flex items-center justify-end gap-1">
+            <Switch
+              aria-label={`${server.name} on`}
+              hint={server.enabled ? 'On. Turning it off asks first.' : 'Off'}
+              checked={server.enabled}
+              disabled={switchOn.isPending}
+              onCheckedChange={(isOn) => {
+                if (isOn) {
+                  setEnabled(true);
+                  return;
+                }
+                setQuestion(Question.TurnOff);
+              }}
+            />
             <Button
+              aria-label={`Edit ${server.name}`}
               variant="outline"
-              size="xs"
-              content="Check sign-in"
-              loading={checkSignIn.isPending}
-              onClick={() => settle(checkSignIn.mutate({ id: server.id }))}
+              size="icon-sm"
+              iconSlot={<Pencil />}
+              onClick={() => onEdit(server)}
             />
-          ) : null}
-          {oauth?.signedIn === true ? (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button
+                  aria-label={`More for ${server.name}`}
+                  variant="outline"
+                  size="icon-sm"
+                  iconSlot={<Ellipsis />}
+                  loading={restart.isPending || checkSignIn.isPending || signOut.isPending}
+                />
+              </MenuTrigger>
+              <MenuContent align="end" aria-label={`More for ${server.name}`}>
+                <MenuItem
+                  iconSlot={<RefreshCw />}
+                  label="Restart"
+                  disabled={server.enabled === false}
+                  onSelect={() => settle(restart.mutate({ id: server.id }))}
+                />
+                {canCheckSignIn ? (
+                  <MenuItem
+                    iconSlot={<KeyRound />}
+                    label="Check sign-in"
+                    onSelect={() => settle(checkSignIn.mutate({ id: server.id }))}
+                  />
+                ) : null}
+                {isSignedIn ? (
+                  <MenuItem iconSlot={<LogOut />} label="Sign out" onSelect={() => setQuestion(Question.SignOut)} />
+                ) : null}
+              </MenuContent>
+            </Menu>
             <ConfirmButton
-              variant="outline"
-              size="xs"
-              content="Sign out"
-              title={`Sign out of ${server.name}?`}
-              description="mcp-router forgets its tokens for it. It won't answer until it is signed in again."
-              confirmLabel="Sign out"
-              loading={signOut.isPending}
-              onConfirm={() => settle(signOut.mutate({ id: server.id }))}
+              aria-label={`Delete ${server.name}`}
+              size="icon-sm"
+              iconSlot={<Trash2 />}
+              title={`Delete ${server.name}?`}
+              description="It is stopped, its sign-in forgotten and its installed package deleted. Every workspace it is in loses it."
+              requireText={server.name}
+              loading={remove.isPending}
+              onConfirm={() => settle(remove.mutate({ id: server.id }))}
             />
-          ) : null}
-          {server.enabled ? (
-            <ConfirmButton
-              variant="outline"
-              size="xs"
-              content="Turn off"
-              title={`Turn ${server.name} off?`}
-              description="It takes no calls, at its own endpoint, the gathered one or a workspace's. It is kept as it is, to turn on again."
-              confirmLabel="Turn off"
-              loading={switchOn.isPending}
-              onConfirm={() => settle(switchOn.mutate({ id: server.id, input: { enabled: false } }))}
-            />
-          ) : (
-            <Button
-              variant="positive-outline"
-              size="xs"
-              content="Turn on"
-              loading={switchOn.isPending}
-              onClick={() => settle(switchOn.mutate({ id: server.id, input: { enabled: true } }))}
-            />
-          )}
-          <ConfirmButton
-            variant="destructive-outline"
-            size="xs"
-            content="Delete"
-            title={`Delete ${server.name}?`}
-            description="It is stopped, its sign-in forgotten and its installed package deleted. Every workspace it is in loses it."
-            requireText={server.name}
-            loading={remove.isPending}
-            onConfirm={() => settle(remove.mutate({ id: server.id }))}
-          />
-        </span>
-      }
-    />
+          </span>
+        }
+      />
+      <ConfirmDialog
+        open={question === Question.TurnOff}
+        onOpenChange={(isOpen) => setQuestion(isOpen ? Question.TurnOff : null)}
+        title={`Turn ${server.name} off?`}
+        description="It takes no calls, at its own endpoint, the gathered one or a workspace's. It is kept as it is, to turn on again."
+        confirmLabel="Turn off"
+        onConfirm={() => {
+          setQuestion(null);
+          setEnabled(false);
+        }}
+      />
+      <ConfirmDialog
+        open={question === Question.SignOut}
+        onOpenChange={(isOpen) => setQuestion(isOpen ? Question.SignOut : null)}
+        title={`Sign out of ${server.name}?`}
+        description="Its tokens are forgotten. It won't answer until it is signed in again."
+        confirmLabel="Sign out"
+        onConfirm={() => {
+          setQuestion(null);
+          settle(signOut.mutate({ id: server.id }));
+        }}
+      />
+    </>
   );
 }
 
 /**
- * mcp-router's MCP servers, which a workspace picks from: add one from a registry, npm, PyPI, a program or an HTTP
- * address, edit it, turn it on or off, restart or delete it, and see its live state and last error.
+ * The MCP servers a workspace picks its tools from: add one from a registry, npm, PyPI, a program or an HTTP address,
+ * edit it, turn it on or off, restart or delete it, and see its live state and last error.
  *
  * @returns The module.
  */
@@ -1343,9 +1375,11 @@ export default function McpServers() {
   const needsSignIn = servers.filter((server) => server.enabled && runtimeOf(server)?.state === 'NEEDS_AUTH');
   return (
     <CardLayout
-      title="MCP servers"
-      description="The servers mcp-router runs or reaches, which a workspace's Servers picker chooses from."
-      actionSlot={<Button variant="positive-outline" content="Add server" onClick={() => setEditing('new')} />}
+      title="Tools"
+      description="MCP servers: what agents and clients can call. Each workspace picks which it has."
+      actionSlot={
+        <Button variant="info-outline" iconSlot={<Plus />} content="New server" onClick={() => setEditing('new')} />
+      }
       contentSlot={
         <div className="flex flex-col gap-4">
           {editing === 'new' ? (
@@ -1357,24 +1391,23 @@ export default function McpServers() {
           {needsSignIn.length === 0 ? null : (
             <Alert
               variant="warning"
-              title="A server asks for a sign-in"
-              description={`${needsSignIn.map((server) => server.name).join(', ')} won't answer until mcp-router is signed in to it. Sign in from mcp-router's own UI: the login runs in a window that reports back to it.`}
+              title={`Needs a sign-in: ${needsSignIn.map((server) => server.name).join(', ')}`}
+              description={
+                needsSignIn.length === 1
+                  ? "This server needs a sign-in, which Symphony can't do yet."
+                  : "These servers need a sign-in, which Symphony can't do yet."
+              }
             />
           )}
           <LoadState
             query={query}
-            what="the MCP servers"
+            what="the servers"
             count={servers.length}
-            emptySlot={
-              <EmptyState
-                compact
-                title="No MCP servers yet. Add one from a registry, npm or PyPI, or a program or an HTTP address."
-              />
-            }
+            emptySlot={<EmptyState compact title="No servers yet." />}
             compact
           />
           <List
-            label="MCP servers"
+            label="Servers"
             contentSlot={servers.map((server) => (
               <ServerRow key={server.id} server={server} runtime={runtimeOf(server)} onEdit={setEditing} />
             ))}
