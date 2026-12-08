@@ -20,11 +20,17 @@ import { Input } from '@/components/ui/input';
 import { SwitchField } from '@/components/ui/switch-field';
 import { Textarea } from '@/components/ui/textarea';
 
+/**
+ * The most targets read per pool. llm-router refuses a query that costs over 10000, rows times fields, so the setup
+ * query asks for 100 providers, 50 pools and this many targets each. Its literal in SETUP must match.
+ */
+const MAX_TARGETS = 25;
+
 // Everything the workspace form's llm-router pickers choose from: the providers, and the pools with their targets in
 // the order each pool lists them. An API key is never served, only whether one is stored.
 const SETUP = gql`
   query LlmSetup {
-    providers(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
+    providers(limit: 100, orderBy: { name: { direction: asc, priority: 1 } }) {
       id
       name
       displayName
@@ -34,7 +40,7 @@ const SETUP = gql`
       enabled
       apiKeySet
     }
-    pools(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
+    pools(limit: 50, orderBy: { name: { direction: asc, priority: 1 } }) {
       id
       name
       displayName
@@ -43,7 +49,7 @@ const SETUP = gql`
       strategy
       affinity
       maxLoadFactor
-      targets(orderBy: { position: { direction: asc, priority: 1 } }) {
+      targets(limit: 25, orderBy: { position: { direction: asc, priority: 1 } }) {
         id
         providerId
         model
@@ -604,7 +610,10 @@ function PoolForm({ pool, providers, onDone }: { pool: Pool | null; providers: P
   const loadFactor = draft.maxLoadFactor.trim() === '' ? null : Number(draft.maxLoadFactor);
   const loadFactorError =
     loadFactor === null || loadFactor >= MIN_LOAD_FACTOR ? undefined : `At least ${MIN_LOAD_FACTOR}, or empty for off.`;
-  const isReady = draft.name.trim() !== '' && nameError(draft.name) === undefined && loadFactorError === undefined;
+  // A save replaces the pool's whole target list, so a pool that may have more than were read is not saved from here.
+  const isCut = (pool?.targets.length ?? 0) >= MAX_TARGETS;
+  const isReady =
+    isCut === false && draft.name.trim() !== '' && nameError(draft.name) === undefined && loadFactorError === undefined;
   const providerName = (id: string) => providers.find((one) => one.id === id)?.name;
 
   const submit = async () => {
@@ -731,6 +740,13 @@ function PoolForm({ pool, providers, onDone }: { pool: Pool | null; providers: P
             onCheckedChange={(enabled) => set({ enabled })}
           />
           <TargetsField targets={draft.targets} providers={providers} onValueChange={(targets) => set({ targets })} />
+          {isCut ? (
+            <Alert
+              variant="warning"
+              title={`Only the first ${MAX_TARGETS} targets are shown`}
+              description="Saving would drop the rest, so edit this pool in llm-router's own UI."
+            />
+          ) : null}
           {error === null ? null : <Alert variant="destructive" title="Not saved" description={error} />}
         </div>
       }
