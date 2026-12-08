@@ -277,6 +277,9 @@ upstream later leaves the module compiling: it keeps calling the upstream by the
 - Build from cubeui shells first (`CardLayout`, `PropertyList`, `StatTile`, `Table`, `List`, `ListItem`,
   `LoadState`, `EmptyState`…). **No cubeui component takes `children`**: the body goes in `contentSlot`
   and every other part in a prop ending in `Slot`.
+- **A press is `onClick`, never `onPress`.** The cubeui docs `get_component_docs` serves write `onPress`, the
+  device's name, but Symphony is a DOM app: its `Button`, `ConfirmButton` and every other pressable take `onClick`.
+  An `onPress` is ignored, and the button does nothing. Modules are not type-checked yet, so nothing catches it.
 - Colours are tokens (`bg-card`, `text-foreground/60`, `border-border`), never a palette
   (`bg-blue-500`).
 - **Known limit:** only Tailwind classes the Symphony app already uses are styled. Prefer the
