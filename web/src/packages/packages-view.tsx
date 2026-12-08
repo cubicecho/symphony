@@ -13,7 +13,7 @@ import { Package as PackageIcon } from '@/core/app-icons';
 import { ProblemAlert } from '@/core/problem-alert';
 import { formatDateTime } from '@/lib/format';
 import { ExportDialog } from './export-dialog.tsx';
-import { refusalOf, shortCommit } from './package-plan.ts';
+import { boundUpstreamText, refusalOf, shortCommit, slotsMissingUpstream } from './package-plan.ts';
 import { PackagePlanDialog } from './package-plan-dialog.tsx';
 import { type Package, usePackages, useUninstallPackage } from './use-packages.ts';
 
@@ -120,7 +120,12 @@ export function PackagesView() {
         <PackagePlanDialog key={dialog.session} open onOpenChange={onDialogOpenChange} />
       ) : null}
       {dialog?.kind === 'update' ? (
-        <PackagePlanDialog key={dialog.session} open onOpenChange={onDialogOpenChange} installed={dialog.installed} />
+        <PackagePlanDialog
+          key={dialog.session}
+          open
+          onOpenChange={onDialogOpenChange}
+          updating={dialog.installed.name}
+        />
       ) : null}
       {dialog?.kind === 'export' ? <ExportDialog key={dialog.session} open onOpenChange={onDialogOpenChange} /> : null}
     </>
@@ -139,7 +144,7 @@ function PackageRow({ installed, onUpdate, onProblem }: PackageRowProps) {
   const uninstallPackage = useUninstallPackage();
   const [isConfirmingUninstall, setIsConfirmingUninstall] = useState(false);
   const commit = shortCommit(installed.commit);
-  const hasMissingUpstream = installed.bindings.some((binding) => binding.upstream === null);
+  const missingSlots = slotsMissingUpstream(installed.bindings);
 
   /** Removes the package, and says so when the server refuses. */
   const uninstall = (): void => {
@@ -167,7 +172,7 @@ function PackageRow({ installed, onUpdate, onProblem }: PackageRowProps) {
               <span className="mt-1 flex flex-wrap gap-1">
                 {installed.bindings.map((binding) => (
                   <Badge key={binding.slot} variant={binding.upstream === null ? 'destructive-soft' : 'secondary'}>
-                    <span className="font-mono">{binding.slot}</span> → {binding.upstream?.name ?? 'missing upstream'}
+                    <span className="font-mono">{binding.slot}</span> → {boundUpstreamText(binding)}
                   </Badge>
                 ))}
               </span>
@@ -180,7 +185,11 @@ function PackageRow({ installed, onUpdate, onProblem }: PackageRowProps) {
             </span>
           </>
         }
-        meta={hasMissingUpstream ? <Badge variant="warning-soft">Upstream missing</Badge> : undefined}
+        meta={
+          missingSlots.length === 0 ? undefined : (
+            <Badge variant="warning-soft">Upstream missing for {missingSlots.join(', ')}</Badge>
+          )
+        }
         actionSlot={
           <>
             <Button size="sm" variant="outline" iconSlot={<RefreshCw />} content="Update" onClick={onUpdate} />
