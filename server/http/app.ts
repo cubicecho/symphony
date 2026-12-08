@@ -5,7 +5,7 @@ import { checkHealth, createStaticHandler, HTTP_DEFAULTS } from '@cubicecho/serv
 import express, { type Express } from 'express';
 import { createYoga } from 'graphql-yoga';
 import { createComponentCatalog } from '../catalog/catalog.ts';
-import { isProduction, lanDiscover, subscriptionSettings, trustProxy, version } from '../core/config.ts';
+import { githubToken, isProduction, lanDiscover, subscriptionSettings, trustProxy, version } from '../core/config.ts';
 import type { SubscriptionSettings } from '../core/defaults.ts';
 import { createEventFeed } from '../core/events.ts';
 import {
@@ -30,6 +30,8 @@ import { createWiringService } from '../gateway/wiring-service.ts';
 import { buildSchema, type Context } from '../graphql/schema.ts';
 import { createMcpHandler, MCP_ENDPOINT, type McpDoor } from '../mcp/endpoint.ts';
 import { createModuleService } from '../modules/module-service.ts';
+import { createPackageFetcher, type PackageFetcher } from '../packages/fetch.ts';
+import { createPackageService } from '../packages/package-service.ts';
 import { createPageService } from '../pages/page-service.ts';
 import { createUpstreamService, isSubscriptionRequest } from '../upstreams/upstream-service.ts';
 import { createStreamProxy, type StreamProxy, wantsStream } from './stream-proxy.ts';
@@ -53,6 +55,8 @@ export interface AppDeps extends Partial<Omit<Services, 'unified' | 'lanUpstream
   lanUpstreams?: LanUpstreams;
   /** The key MCP clients send. Empty shuts /mcp. */
   mcpKey: string;
+  /** Where packages are loaded from. Default: GitHub, and local directories outside production. */
+  packageFetcher?: PackageFetcher;
   /** How upstream requests leave. Tests pass the fixture's fetch. */
   fetch?: typeof fetch;
   /** The built web app's directory. Left out in tests. */
@@ -168,6 +172,16 @@ export function createApp({ db, mcpKey, dist, subscriptions, ...deps }: AppDeps)
       deps.conceptProposals ?? createProposalService({ db, upstreams: stored, scopes, graphs, concepts }),
     wiring,
     unified: gateways,
+    packages:
+      deps.packages ??
+      createPackageService({
+        db,
+        upstreams,
+        fetcher:
+          deps.packageFetcher ?? createPackageFetcher({ githubToken: githubToken(), allowLocal: isProduction() === false }),
+        graphEvents,
+        changes,
+      }),
   };
 
   const streams = createStreamProxy(upstreams, { ...subscriptionSettings(), ...subscriptions });

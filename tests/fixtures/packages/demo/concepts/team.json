@@ -1,0 +1,43 @@
+{
+  "name": "Team",
+  "fields": [
+    {
+      "name": "slug",
+      "mode": "shared"
+    },
+    {
+      "name": "name",
+      "mode": "shared"
+    },
+    {
+      "name": "plan",
+      "mode": "owned",
+      "owner": "billing"
+    },
+    {
+      "name": "limits",
+      "mode": "owned",
+      "owner": "billing"
+    }
+  ],
+  "members": [
+    {
+      "upstream": "directory",
+      "documents": {
+        "fetch": "query ($id: ID!) { team(id: $id) { id slug name memberCount } }",
+        "create": "mutation ($id: ID!, $slug: String!, $name: String!) {\n  addTeam(input: { id: $id, slug: $slug, name: $name }) { id }\n}",
+        "update": "mutation ($id: ID!, $slug: String, $name: String) { renameTeam(id: $id, slug: $slug, name: $name) { id } }",
+        "delete": "mutation ($id: ID!) { removeTeam(id: $id) }"
+      }
+    },
+    {
+      "upstream": "billing",
+      "documents": {
+        "fetch": "query ($id: ID!) { account(id: $id) { id slug: handle name: displayName plan seats } }",
+        "create": "mutation OpenAccount($id: ID!, $slug: String!, $name: String!, $plan: Plan!, $limits: LimitsInput) {\n  openAccount(input: { id: $id, handle: $slug, displayName: $name, plan: $plan, limits: $limits }) { id }\n}",
+        "update": "mutation ($id: ID!, $slug: String, $name: String, $plan: Plan) {\n  changeAccount(id: $id, handle: $slug, displayName: $name, plan: $plan) { id }\n}",
+        "delete": "mutation ($id: ID!) { closeAccount(id: $id) { id } }"
+      }
+    }
+  ]
+}
