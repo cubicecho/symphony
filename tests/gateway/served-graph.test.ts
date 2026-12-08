@@ -70,7 +70,7 @@ function createWorld(upstreams: Upstream[]) {
     clearOverride: unused,
   };
   const scopes = { upstreamsOf: async () => world.upstreams };
-  const env = { SYMPHONY_MEMO_TOKEN: 'memo-secret' };
+  const env = { SYMPHONY_UPSTREAM_MEMO_TOKEN: 'memo-secret' };
   const unified = createServedGraph(
     {
       label: 'The unified API',
@@ -123,7 +123,7 @@ describe('a served graph', () => {
   let server: Server;
 
   beforeAll(async () => {
-    const headers = [{ name: 'authorization', value: 'Bearer ${env:SYMPHONY_MEMO_TOKEN}' }];
+    const headers = [{ name: 'authorization', value: 'Bearer ${env:SYMPHONY_UPSTREAM_MEMO_TOKEN}' }];
     built = createWorld([cachedUpstream(MEMO_UPSTREAM, MEMO_SDL, headers)]);
     ({ url, server } = await serve(built.unified));
   });
@@ -184,7 +184,7 @@ describe('a served graph', () => {
   });
 
   it('leaves out an upstream whose header secret is not set, as a source problem', async () => {
-    const unset = [{ name: 'x-key', value: '${env:SYMPHONY_UNSET}' }];
+    const unset = [{ name: 'x-key', value: '${env:SYMPHONY_UPSTREAM_UNSET}' }];
     built.world.upstreams = [cachedUpstream(MEMO_UPSTREAM, MEMO_SDL), cachedUpstream('locked', CLASHING_SDL, unset)];
     built.unified.requestRecompose('a locked upstream');
     await built.unified.whenIdle();

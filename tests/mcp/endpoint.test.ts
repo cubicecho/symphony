@@ -163,7 +163,7 @@ describe.each(BOTH_ERAS)('/mcp, %s era', (_era, connectEra) => {
     const rows = JSON.parse(text);
     expect(rows[0]).toMatchObject({ name: FAKE_UPSTREAM, schemaCached: true });
     expect(rows[1]).toMatchObject({ name: 'empty', schemaCached: false, fetchedAt: null });
-    expect(text).not.toContain('SYMPHONY_SECRET');
+    expect(text).not.toContain('SYMPHONY_UPSTREAM_SECRET');
   });
 
   it('gives the whole schema', async () => {

@@ -48,15 +48,21 @@ export interface UpstreamSettings {
   proxyTimeoutMs: number;
   /** Largest upstream response read, in bytes. */
   maxResponseBytes: number;
-  /** What a `${env:…}` header reference's variable name must start with. */
+  /**
+   * What a `${env:…}` header reference's variable name must start with. Narrower than `SYMPHONY_`, so no header can
+   * name one of Symphony's own settings; those are refused by name as well (server/upstreams/secrets.ts).
+   */
   secretEnvPrefix: string;
+  /** Most redirects followed for one request. Only redirects within the request's origin are followed. */
+  maxRedirects: number;
 }
 
 export const UPSTREAM_DEFAULTS: Readonly<UpstreamSettings> = Object.freeze({
   introspectionTimeoutMs: 15_000,
   proxyTimeoutMs: 30_000,
   maxResponseBytes: 5_000_000,
-  secretEnvPrefix: 'SYMPHONY_',
+  secretEnvPrefix: 'SYMPHONY_UPSTREAM_',
+  maxRedirects: 5,
 });
 
 /** Bounds on the subscription streams the proxy holds open (`POST /proxy/:upstreamId` with `accept: text/event-stream`). */

@@ -3,7 +3,7 @@
 One UI for the cubicecho apps: it talks to each headless server over GraphQL, and to agents over MCP.
 It builds runtime web UIs over GraphQL APIs that have none of their own.
 
-- **Upstreams.** Register a GraphQL API: its URL, plus headers kept on the server. Symphony introspects it and caches the schema. A header marked **Secret** (an API token) is encrypted at rest with `SYMPHONY_SECRET_KEY` and never served back, only whether it is set; leaving it blank on save keeps it. A header may instead reference a server variable, `${env:SYMPHONY_…}`.
+- **Upstreams.** Register a GraphQL API: its URL, plus headers kept on the server. Symphony introspects it and caches the schema. A header marked **Secret** (an API token) is encrypted at rest with `SYMPHONY_SECRET_KEY` and never served back, only whether it is set; leaving it blank on save keeps it, unless the URL now names another server (scheme, host or port), when it must be typed again: a saved secret is only ever sent to the server it was saved for. A header may instead reference a server variable, `${env:SYMPHONY_UPSTREAM_…}`.
 - **REST upstreams.** A REST API with an OpenAPI 3 document is an upstream too (kind `OPENAPI`): give its base URL and its document's URL. Symphony generates a GraphQL schema from the document (one root field per `operationId`), and runs each query on a gateway of its own that makes the REST calls, with the upstream's headers. It can join a graph like any other upstream. It has no subscriptions.
 - **Modules.** A module is one React (TSX) file over one or more upstreams, listed in order. Plain `gql` documents go to the first (the default), and `gql.from('<name>')` documents to another. Agents write them over MCP, and people write them in the web editor.
 - **Checks.** Symphony checks every module (allowed imports, a default export, and GraphQL documents each validated against its own upstream's cached schema), then compiles it with esbuild. Errors come back with line and column, so an agent can fix them and submit again.
@@ -90,7 +90,21 @@ the same trust Symphony already places in the network it listens on.
 
 - **Single operator, self-hosted.** The web UI, the admin API at `/graphql`, the unified API at `/unified/graphql` and the graphs under `/unified/` have no sign-in. Only `/mcp` takes a key. Run Symphony on a network you trust.
 - **Modules run in the page itself.** There is no iframe sandbox. The compiler only allows the imports listed in the contract, but module code can do anything page script can.
-- **Header secrets.** Header values may say `${env:SYMPHONY_…}`. The reference is stored, and the value is filled in only when a request goes out.
+- **Header secrets.** Header values may say `${env:SYMPHONY_UPSTREAM_…}`. The reference is stored, and the value is filled in only when a request goes out. Only variables named `SYMPHONY_UPSTREAM_…` can be read, and never Symphony's own settings (`SYMPHONY_MCP_KEY`, `SYMPHONY_SECRET_KEY`, `DATABASE_URL`), because whoever can edit an upstream chooses where its headers go.
+
+## Upgrading from Symphony 4
+
+Header references must now name a variable starting with `SYMPHONY_UPSTREAM_`. A reference to any other
+`SYMPHONY_…` variable stops resolving: the upstream's requests fail, and saving it is refused, with a message naming
+the new name. Rename each such variable in `.env` and in the header that references it:
+
+```sh
+# .env, before:  SYMPHONY_SHOP_TOKEN=…
+SYMPHONY_UPSTREAM_SHOP_TOKEN=…
+```
+
+and change the header from `Bearer ${env:SYMPHONY_SHOP_TOKEN}` to `Bearer ${env:SYMPHONY_UPSTREAM_SHOP_TOKEN}` in the
+web app. Headers marked **Secret** are not affected.
 
 ## Upgrading from Symphony 2
 

@@ -3,7 +3,7 @@ export const TYPE_DEFS = /* GraphQL */ `
   "Any JSON value."
   scalar JSON
 
-  "A header Symphony sends with every request to an upstream. The value may hold \${env:SYMPHONY_…} references."
+  "A header Symphony sends with every request to an upstream. The value may hold \${env:SYMPHONY_UPSTREAM_…} references."
   type Header {
     name: String!
     "As written: a reference is shown as the reference, never as what it resolves to. Empty for a secret header."
@@ -16,7 +16,7 @@ export const TYPE_DEFS = /* GraphQL */ `
 
   input HeaderInput {
     name: String!
-    "For a secret header: the secret, sealed before it is stored. Left out, null or empty, an update keeps the secret stored under this name."
+    "For a secret header: the secret, sealed before it is stored. Left out, null or empty, an update keeps the secret stored under this name, unless it moves the upstream (its URL or spec URL) to another origin: scheme, host or port. Then each secret must be given again, or the update is refused."
     value: String
     "Seal the value at rest and never serve it. Needs SYMPHONY_SECRET_KEY on the server."
     secret: Boolean
