@@ -10,6 +10,7 @@ import { ProblemAlert } from '@/core/problem-alert';
 import { AddModuleDialog } from './add-module-dialog.tsx';
 import { PageGrid } from './page-grid.tsx';
 import { PageMenu } from './page-menu.tsx';
+import { SetupChecklist } from './setup-checklist.tsx';
 import { HOME_SLUG, usePages } from './use-pages.ts';
 
 interface PageViewProps {
@@ -85,6 +86,7 @@ export function PageView({ slug }: PageViewProps) {
         contentSlot={
           <>
             <ProblemAlert problem={problem} onDismiss={() => setProblem(null)} />
+            {isHome ? <SetupChecklist onAddModule={startAdding} onProblem={setProblem} /> : null}
             {hasItems ? (
               <PageGrid page={page} isEditing={isEditing} onProblem={setProblem} />
             ) : (

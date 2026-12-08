@@ -209,6 +209,14 @@ export const TYPE_DEFS = /* GraphQL */ `
     fullWidth: Boolean!
   }
 
+  "What the server was started with that the web app adapts to."
+  type ServerStatus {
+    "Whether a header can be marked secret: false while SYMPHONY_SECRET_KEY is unset or shorter than secretKeyMinChars."
+    secretsAvailable: Boolean!
+    "The shortest SYMPHONY_SECRET_KEY the server takes."
+    secretKeyMinChars: Int!
+  }
+
   "Numbers the web forms check against."
   type Limits {
     columns: Int!
@@ -410,6 +418,7 @@ export const TYPE_DEFS = /* GraphQL */ `
     pages: [Page!]!
     page(slug: String!): Page
     limits: Limits!
+    serverStatus: ServerStatus!
     "Every graph, oldest first."
     graphs: [Graph!]!
     graph(idOrName: String!): Graph
