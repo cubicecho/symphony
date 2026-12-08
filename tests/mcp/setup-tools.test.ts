@@ -110,6 +110,16 @@ describe.each(BOTH_ERAS)('the setup and page tools, %s era', (era, connect) => {
     expect(removed.items.map((item: { id: string }) => item.id)).toEqual([second.id]);
   });
 
+  it('sets a page layout when given, and keeps it when left out', async () => {
+    const slug = `tabs-${era}`;
+    const added = JSON.parse((await call('save_page', { slug, title: 'Tabs', layout: 'tabs' })).text);
+    expect(added).toMatchObject({ slug, layout: 'tabs' });
+    const retitled = JSON.parse((await call('save_page', { slug, title: 'Still tabs' })).text);
+    expect(retitled).toMatchObject({ title: 'Still tabs', layout: 'tabs' });
+    const refused = await call('save_page', { slug, title: 'X', layout: 'columns' });
+    expect(refused.isError).toBe(true);
+  });
+
   it('answers a bad slug as an error', async () => {
     const result = await call('save_page', { slug: 'Not a slug', title: 'X' });
     expect(result.isError).toBe(true);

@@ -9,6 +9,7 @@ import { messageOf } from '@/lib/error-message';
 import { widthLabel } from './column-span.ts';
 import { fullPageLinkOf } from './full-page-link.tsx';
 import { ItemWidthDialog } from './item-width-dialog.tsx';
+import { isTabsPage } from './page-layouts.ts';
 import { type Item, type Page, useMoveItem, useRemoveItem } from './use-pages.ts';
 
 interface ItemMenuProps {
@@ -20,7 +21,10 @@ interface ItemMenuProps {
   onProblem: (problem: string) => void;
 }
 
-/** The ⋯ menu on an item in edit mode: open it full page, its width, move earlier or later, remove. */
+/**
+ * The ⋯ menu on an item in edit mode: open it full page, its width, move earlier or later, remove. A tabs page draws
+ * every item at full width, so it has no width to set.
+ */
 export function ItemMenu({ page, item, index, onProblem }: ItemMenuProps) {
   // The page's search params hold the module's path, which the full-page view opens at.
   const search: Record<string, unknown> = useSearch({ strict: false });
@@ -31,6 +35,7 @@ export function ItemMenu({ page, item, index, onProblem }: ItemMenuProps) {
   const name = item.module.name;
   const isFirst = index === 0;
   const isLast = index === page.items.length - 1;
+  const hasWidth = isTabsPage(page) === false;
 
   /**
    * Moves the item one place, and says so when the server refuses.
@@ -64,11 +69,13 @@ export function ItemMenu({ page, item, index, onProblem }: ItemMenuProps) {
             linkSlot={fullPageLinkOf(page.slug, item.id, search)}
           />
           <MenuSeparator />
-          <MenuItem
-            iconSlot={<Columns3 />}
-            label={`Width (${widthLabel(item).toLowerCase()})…`}
-            onSelect={() => setWidthSession((count) => (count ?? 0) + 1)}
-          />
+          {hasWidth ? (
+            <MenuItem
+              iconSlot={<Columns3 />}
+              label={`Width (${widthLabel(item).toLowerCase()})…`}
+              onSelect={() => setWidthSession((count) => (count ?? 0) + 1)}
+            />
+          ) : null}
           <MenuItem iconSlot={<ArrowUp />} label="Move earlier" disabled={isFirst} onSelect={() => move(-1)} />
           <MenuItem iconSlot={<ArrowDown />} label="Move later" disabled={isLast} onSelect={() => move(1)} />
           <MenuSeparator />

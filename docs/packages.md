@@ -64,6 +64,7 @@ concepts/<key>.json
 | `wiring`           | Wiring overrides for the package's graphs, one per source: `graph` key, `source` (a slot key or `concepts`), `override`.                                     |
 | `modules`          | One TSX file each. `upstreams` lists slot or graph keys, the default first.                                                                                  |
 | `pages`            | Pages the package makes, slugged `<package>-<key>`, with its modules placed on them in order.                                                                |
+| `pages.*.layout`   | `grid` (modules side by side, each at its own width) or `tabs` (one module at a time, a tab each, full width). Left out: `grid`.                             |
 
 Every key is lowercase letters and digits joined by dashes, except slot keys, which follow upstream names' rules.
 Files are named relative to the package root and can't leave it.
@@ -137,7 +138,7 @@ A module that does not compile does not block the install: it is stored failing,
   the same version again changes nothing.
 - **Update** fetches the package again from where it was installed, at its ref or a new one. What the new version
   no longer has is deleted, local edits to its modules are overwritten, and its pages hold exactly what the manifest
-  places (items you added to a package page go).
+  places, in its layout (items you added to a package page go, and a layout you changed goes back).
 - An installed package's `bindings` keep each slot's `upstreamId` even after that upstream is deleted; its `upstream`
   is then null, and the package list says which slot lost its upstream. `PackagePlan.installedRef` is the ref the
   installed package was fetched at, which an update keeps unless given another.
@@ -164,7 +165,8 @@ package.
 `exportPackage` (admin API) or `export_package` (MCP) takes modules (by id or slug), pages (by slug; the modules on
 them come too) and concepts (by id), and writes the package: each upstream they read becomes a slot named by the
 alias the modules call it by, with a suggestion naming the upstream, its URL and its header names; each graph becomes
-a package graph, and its wiring overrides (yours or a package's) its `wiring` entries. The admin API also returns the files as a `.tar.gz`, with the package's `name` and `version`; the
+a package graph, and its wiring overrides (yours or a package's) its `wiring` entries. A page's `layout` is written only when it is
+`tabs`. The admin API also returns the files as a `.tar.gz`, with the package's `name` and `version`; the
 web app downloads it as `<name>-<version>.tar.gz`. Commit the files to a repository to share them.
 
 ## Example

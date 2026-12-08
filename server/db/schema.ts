@@ -5,7 +5,7 @@ import { id, moment, timestamps } from '@cubicecho/server-kit/columns';
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, unique, uuid } from 'drizzle-orm/pg-core';
 import type { ConceptProblem } from '../concepts/validate.ts';
-import type { UpstreamKind } from '../core/services.ts';
+import type { PageLayout, UpstreamKind } from '../core/services.ts';
 import type { WiringOverride } from '../gateway/wiring.ts';
 
 /**
@@ -232,10 +232,15 @@ export const pages = pgTable(
     slug: text('slug').primaryKey(),
     title: text('title').notNull(),
     position: integer('position').notNull(),
+    /** How the page shows its modules: `grid` side by side, or `tabs` one at a time. */
+    layout: text('layout').$type<PageLayout>().notNull().default('grid'),
     ...packageColumns(),
     createdAt: moment('created_at').notNull().defaultNow(),
   },
-  (table) => [unique('uq_pages_package_key').on(table.packageId, table.packageKey)],
+  (table) => [
+    unique('uq_pages_package_key').on(table.packageId, table.packageKey),
+    check('ck_pages_layout', sql`${table.layout} in ('grid', 'tabs')`),
+  ],
 );
 
 /** A module placed on a page. */

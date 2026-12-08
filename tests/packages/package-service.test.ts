@@ -6,7 +6,13 @@ import { join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventFeed } from '../../server/core/events.ts';
-import type { GraphEvent, PackageService, SourcesChange, UpstreamService } from '../../server/core/services.ts';
+import {
+  type GraphEvent,
+  type PackageService,
+  PageLayout,
+  type SourcesChange,
+  type UpstreamService,
+} from '../../server/core/services.ts';
 import type { Database, OpenedDatabase } from '../../server/db/client.ts';
 import {
   concepts,
@@ -224,6 +230,8 @@ describe('installing', () => {
       .from(moduleUpstreams)
       .where(eq(moduleUpstreams.moduleId, card?.id ?? ''));
     expect(aliases.map((row) => row.alias).sort()).toEqual(['billing', 'directory']);
+    const [pageRow] = await db.select().from(pages).where(eq(pages.slug, 'demo-main'));
+    expect(pageRow?.layout).toBe(PageLayout.Grid);
     const page = await db.select().from(items).where(eq(items.pageSlug, 'demo-main'));
     expect(page.map((item) => [item.columnSpan, item.fullWidth])).toEqual([
       [2, false],
@@ -279,6 +287,23 @@ describe('updating', () => {
     const { plan } = await a.service().update({ name: 'demo' });
     expect(new Set(Object.values(actions(plan)))).toEqual(new Set([PackageAction.Unchanged]));
   });
+
+  it("sets a page's layout, and puts back a layout changed here", async () => {
+    const dir = join(workDir, 'demo');
+    const manifest = JSON.parse(await readFile(join(dir, MANIFEST_FILE), 'utf-8'));
+    manifest.pages[0].layout = PageLayout.Tabs;
+    await writeFile(join(dir, MANIFEST_FILE), JSON.stringify(manifest));
+    const layoutOf = async () => (await a.opened.db.select().from(pages).where(eq(pages.slug, 'demo-main')))[0]?.layout;
+    const { plan } = await a.service().update({ name: 'demo' });
+    expect(actions(plan)['page:main']).toBe(PackageAction.Update);
+    expect(plan.pages[0]?.layout).toBe(PageLayout.Tabs);
+    expect(await layoutOf()).toBe(PageLayout.Tabs);
+    await a.opened.db.update(pages).set({ layout: PageLayout.Grid }).where(eq(pages.slug, 'demo-main'));
+    const replan = await a.service().plan({ source: 'demo' });
+    expect(actions(replan)['page:main']).toBe(PackageAction.Update);
+    await a.service().update({ name: 'demo' });
+    expect(await layoutOf()).toBe(PageLayout.Tabs);
+  });
 });
 
 describe('exporting', () => {
@@ -287,7 +312,11 @@ describe('exporting', () => {
     // Put the full demo back, so the export has both modules, the graph and the concept.
     await service.install({ source: SOURCE, bindings: BINDINGS });
     const [concept] = await a.opened.db.select().from(concepts);
+    const asGrid = await service.export({ name: 'copy', pages: ['demo-main'] });
+    expect(asGrid.manifest.pages?.[0]).not.toHaveProperty('layout');
+    await a.opened.db.update(pages).set({ layout: PageLayout.Tabs }).where(eq(pages.slug, 'demo-main'));
     const exported = await service.export({ name: 'copy', pages: ['demo-main'], concepts: [concept?.id ?? ''] });
+    expect(exported.manifest.pages?.[0]?.layout).toBe(PageLayout.Tabs);
     expect(Object.keys(exported.manifest.slots).sort()).toEqual(['billing', 'directory', 'shop']);
     expect(exported.manifest.slots.directory?.suggest?.name).toBe('dir-api');
     expect(exported.manifest.graphs).toEqual([
@@ -313,7 +342,7 @@ describe('exporting', () => {
       const { plan } = await b.service(fromExport).install({ source: 'file:/exported', bindings: BINDINGS });
       expect(plan.problems).toEqual([]);
       const [page] = await b.opened.db.select().from(pages).where(eq(pages.slug, 'copy-main'));
-      expect(page?.title).toBe('Demo');
+      expect(page).toMatchObject({ title: 'Demo', layout: PageLayout.Tabs });
       const placed = await b.opened.db.select().from(items).where(eq(items.pageSlug, 'copy-main'));
       const names = await Promise.all(
         placed.map(

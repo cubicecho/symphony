@@ -304,10 +304,20 @@ export interface PageItem {
   fullWidth: boolean;
 }
 
+/** How a page shows its modules. */
+export const PageLayout = {
+  /** Side by side in a grid, each at its own width. */
+  Grid: 'grid',
+  /** One at a time, a tab each, full width, in the items' order. */
+  Tabs: 'tabs',
+} as const;
+export type PageLayout = (typeof PageLayout)[keyof typeof PageLayout];
+
 /** A page of modules. */
 export interface Page {
   slug: string;
   title: string;
+  layout: PageLayout;
   items: PageItem[];
 }
 
@@ -316,6 +326,8 @@ export interface SavePageInput {
   /** Lower-case letters and digits joined by dashes. Left out, the slug is made from the title. */
   slug?: string;
   title: string;
+  /** Left out, an existing page keeps its layout and a new one is a grid. */
+  layout?: PageLayout;
 }
 
 /** What placing a module on a page takes. */
@@ -338,9 +350,10 @@ export interface PageService {
   find(slug: string): Promise<Page | null>;
   add(title: string): Promise<Page>;
   /**
-   * Adds or retitles the page with a slug, so saving the same input again changes nothing.
+   * Adds or retitles the page with a slug, and sets its layout when given, so saving the same input again changes
+   * nothing.
    *
-   * @param input - The title, and the slug. Without a slug it adds a page, as `add` does.
+   * @param input - The title, the slug and the layout. Without a slug it adds a page, as `add` does.
    * @returns The page.
    * @throws BAD_USER_INPUT for a bad title or slug.
    */

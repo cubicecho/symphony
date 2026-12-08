@@ -12,5 +12,6 @@ export {
   Maximize2,
   Music,
   Package,
+  PanelTop,
   Waypoints,
 } from 'lucide-react';

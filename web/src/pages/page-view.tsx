@@ -9,7 +9,9 @@ import { House, LayoutGrid } from '@/core/app-icons';
 import { ProblemAlert } from '@/core/problem-alert';
 import { AddModuleDialog } from './add-module-dialog.tsx';
 import { PageGrid } from './page-grid.tsx';
+import { isTabsPage } from './page-layouts.ts';
 import { PageMenu } from './page-menu.tsx';
+import { PageTabs } from './page-tabs.tsx';
 import { SetupChecklist } from './setup-checklist.tsx';
 import { HOME_SLUG, usePages } from './use-pages.ts';
 
@@ -18,7 +20,7 @@ interface PageViewProps {
   slug: string;
 }
 
-/** One page: its title, an edit mode for arranging it, and its modules in a grid. */
+/** One page: its title, an edit mode for arranging it, and its modules in a grid or in tabs, as its layout says. */
 export function PageView({ slug }: PageViewProps) {
   const query = usePages();
   const [isEditing, setIsEditing] = useState(false);
@@ -57,6 +59,11 @@ export function PageView({ slug }: PageViewProps) {
 
   const isHome = page.slug === HOME_SLUG;
   const hasItems = page.items.length > 0;
+  const itemsView = isTabsPage(page) ? (
+    <PageTabs page={page} isEditing={isEditing} onProblem={setProblem} />
+  ) : (
+    <PageGrid page={page} isEditing={isEditing} onProblem={setProblem} />
+  );
   /** Opens a fresh add-module dialog. */
   const startAdding = (): void => setAddSession((count) => (count ?? 0) + 1);
   const editLabel = isEditing ? 'Done arranging' : 'Arrange this page';
@@ -80,7 +87,7 @@ export function PageView({ slug }: PageViewProps) {
               content={isEditing ? 'Done' : 'Edit'}
               onClick={() => setIsEditing(isEditing === false)}
             />
-            {isHome ? null : <PageMenu page={page} onProblem={setProblem} />}
+            <PageMenu page={page} onProblem={setProblem} />
           </>
         }
         contentSlot={
@@ -88,7 +95,7 @@ export function PageView({ slug }: PageViewProps) {
             <ProblemAlert problem={problem} onDismiss={() => setProblem(null)} />
             {isHome ? <SetupChecklist onAddModule={startAdding} onProblem={setProblem} /> : null}
             {hasItems ? (
-              <PageGrid page={page} isEditing={isEditing} onProblem={setProblem} />
+              itemsView
             ) : (
               <EmptyState
                 iconSlot={<LayoutGrid />}
