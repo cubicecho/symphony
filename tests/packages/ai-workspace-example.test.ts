@@ -5,15 +5,22 @@
 // the ones to change once they don't.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { buildSchema, type GraphQLSchema } from 'graphql';
+import { buildSchema, type GraphQLSchema, isObjectType } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { conceptSchema } from '../../server/concepts/concept.ts';
 import { generateConceptSdl } from '../../server/concepts/generate.ts';
 import type { PackageService } from '../../server/core/services.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
-import { composeSupergraph, SupergraphCompositionError } from '../../server/gateway/compose.ts';
-import { deriveWiring } from '../../server/gateway/wiring.ts';
+import { composeSupergraph } from '../../server/gateway/compose.ts';
+import { graphClashWiring } from '../../server/gateway/name-clashes.ts';
+import type { Source } from '../../server/gateway/sources.ts';
+import {
+  applyWiringOverrides,
+  CONCEPT_SOURCE_NAME,
+  deriveWiring,
+  sourceWiringFields,
+} from '../../server/gateway/wiring.ts';
 import { loadAllowedImports } from '../../server/modules/allowlist.ts';
 import { compileModule } from '../../server/modules/compile.ts';
 import { createPackageFetcher } from '../../server/packages/fetch.ts';
@@ -156,18 +163,13 @@ function routerSchemas(): Map<string, GraphQLSchema> {
   return new Map(ROUTERS.map((router) => [router.name, buildSchema(sdls.get(router.name) ?? '')]));
 }
 
-// Gap: the gateway merges a member's Workspace with the concept's through a root field that takes the id alone
-// (`workspace(id: $id)`). The routers look one up through a filter, `workspace(where: { id: { eq: $id } })`.
+// The routers look a workspace up through a filter, `workspace(where: { id: { eq: $id } })`; the gateway merges
+// through it with the merge key's keyArg the path to the id.
 describe("the Workspace concept's wiring", () => {
-  it('is refused for every member, whose lookup takes a filter rather than the id', () => {
+  it('merges every member through its filter lookup, keyed on where.id.eq', () => {
     const definition = conceptSchema.parse(plan.concepts[0]?.definition);
     const { problems } = deriveWiring([definition], routerSchemas());
-    expect(problems.map((problem) => [problem.upstream, problem.message])).toEqual(
-      ROUTERS.map((router) => [
-        router.name,
-        'The argument "where" of workspace is not bound to $id; a lookup by id may take only that.',
-      ]),
-    );
+    expect(problems).toEqual([]);
   });
 });
 
@@ -186,19 +188,66 @@ describe("the Workspace concept's API", () => {
   });
 });
 
-// Gap: a graph composes its upstreams as they are, and the three routers share generated names that clash
-// (Provider, deleteProvider, saveWorkspace). In the unified API a clash is prefixed (name-clashes.ts); in a graph it
-// needs a wiring override, which a package can't carry.
+// The three routers share generated names that mean different things (Provider, deleteProvider, saveWorkspace), and
+// the concept's API shares theirs (createWorkspace). A graph prefixes a clash with its router's name, as the unified
+// API does between graphs (name-clashes.ts), and leaves the Workspace the concept merges, and its lookups, alone.
 describe('the three routers in one graph', () => {
-  it('do not compose without renames', async () => {
-    const sources = ROUTERS.map((router) => ({
-      name: router.slot,
-      kind: 'graphql' as const,
+  let routerSources: Source[];
+  let conceptSource: Source;
+
+  beforeAll(() => {
+    const concept = conceptSchema.parse(plan.concepts[0]?.definition);
+    const schemas = new Map(ROUTERS.map((router) => [router.name, buildSchema(sdls.get(router.name) ?? '')]));
+    const derived = deriveWiring([concept], schemas);
+    expect(derived.problems).toEqual([]);
+    const conceptShape = buildSchema(generateConceptSdl([concept], schemas));
+    const upstreams = [...schemas].map(([name, schema], index) => ({ name, schema, createdAt: new Date(index) }));
+    const wiring = applyWiringOverrides(graphClashWiring(upstreams, conceptShape, derived.wiring), []);
+    const wiringOf = (name: string) => {
+      const found = wiring.find((one) => one.upstream === name);
+      if (found === undefined) {
+        throw new Error(`No wiring for ${name}.`);
+      }
+      return sourceWiringFields(found);
+    };
+    routerSources = ROUTERS.map((router) => ({
+      name: router.name,
+      kind: 'graphql',
       endpoint: `http://${router.name}.test/graphql`,
       sdl: sdls.get(router.name) ?? '',
+      ...wiringOf(router.name),
     }));
-    const composing = composeSupergraph(sources);
-    await expect(composing).rejects.toBeInstanceOf(SupergraphCompositionError);
-    await expect(composing).rejects.toThrow(/Mutation\.deleteProvider/);
+    conceptSource = {
+      name: CONCEPT_SOURCE_NAME,
+      kind: 'schema',
+      schema: conceptShape,
+      ...wiringOf(CONCEPT_SOURCE_NAME),
+    };
+  });
+
+  it('compose, merging their Workspace and prefixing the names they share', async () => {
+    const supergraph = await composeSupergraph(routerSources);
+
+    const served = buildSchema(supergraph.sdl, { assumeValidSDL: true });
+    const queries = Object.keys(served.getQueryType()?.getFields() ?? {});
+    const mutations = Object.keys(served.getMutationType()?.getFields() ?? {});
+    expect(queries).toEqual(expect.arrayContaining(['agentsWorkspace', 'llmWorkspace', 'mcpWorkspace']));
+    expect(queries).not.toContain('workspace');
+    expect(mutations).toEqual(
+      expect.arrayContaining(['agentRouterCreateWorkspace', 'llmRouterCreateWorkspace', 'mcpRouterCreateWorkspace']),
+    );
+    expect(mutations).not.toContain('createWorkspace');
+    // The oldest router keeps a name; a newer one's is prefixed.
+    expect(mutations).toEqual(
+      expect.arrayContaining(['deleteProvider', 'llmRouterDeleteProvider', 'saveWorkspace', 'mcpRouterSaveWorkspace']),
+    );
+    expect(served.getType('Workspace')).toBeDefined();
+  });
+
+  it('compose with the concept, whose Workspace.id is UUID! like theirs', async () => {
+    const supergraph = await composeSupergraph([...routerSources, conceptSource]);
+    const served = buildSchema(supergraph.sdl, { assumeValidSDL: true });
+    const workspace = served.getType('Workspace');
+    expect(isObjectType(workspace) ? String(workspace.getFields().id?.type) : null).toBe('UUID!');
   });
 });

@@ -185,7 +185,10 @@ which composes the graphs' _served_ schemas and the upstreams in no graph. `asse
   silently, or fails with `SATISFIABILITY_ERROR`. With any merge key in the composition it is strict, and refuses a
   root field or an object type two sources resolve (`INVALID_FIELD_SHARING`). So the older source keeps a name and the
   newer's is prefixed with its source, as generated wiring in the unified API. Scalars, and enums both define the same,
-  are shared. Two upstreams in no graph are left as they are.
+  are shared. Two upstreams in no graph are left as they are. Inside a graph the same rule runs over its upstreams,
+  with the concept subgraph first so the concept's API keeps its names. Merged entity types and their lookups are
+  claimed before anything else and never renamed, and a merged type's field two sources give different types (once
+  their own types are prefixed) is prefixed in the later source, its key field excepted.
 - **Merging across graphs** is never automatic. An override in the unified API removes the generated type rename, and
   gives both graphs a merge key.
 - **Recomposing.** A change recomposes the graphs it touches; a graph whose served schema changed then recomposes the
@@ -202,6 +205,11 @@ A concept (`server/concepts/`) is one entity stored in several upstreams, its me
   and composition merges the declarations into one (`tests/gateway/concepts-uuid.test.ts`). Members typing ids as
   `ID` give `id: ID!`, and no `UUID` scalar appears. Every member document declares `$id` as `UUID!`, `ID!` or
   `String!`, whichever its argument takes.
+
+- **The member's lookup.** A member's fetch document names the root field the gateway merges through, which binds
+  `$id` and nothing else: as the argument (`team(id: $id)`), or as the one field at each level of an argument's
+  input object (drizzle-graphql's `workspace(where: { id: { eq: $id } })`). The merge key's `keyArg` is then the
+  dotted path, `where.id.eq`, and the gateway's `@merge` builds `where: { id: { eq: $key.id } }` from it.
 
 - **Where a create lands.** `create<Name>(in:, except:)`: `in` names the apps exactly. Left out, the entity is
   created in every member whose `createByDefault` is true (the default), minus those in `except`. A concept whose

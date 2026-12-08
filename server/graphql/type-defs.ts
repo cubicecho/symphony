@@ -344,7 +344,7 @@ export const TYPE_DEFS = /* GraphQL */ `
     type: String!
     keyField: String!
     lookupField: String!
-    "The lookup field's argument that takes the key, when it is not named like keyField."
+    "The lookup field's argument that takes the key, when it is not named like keyField. A dotted path (where.id.eq) puts the key inside the argument's input object."
     keyArg: String
   }
 

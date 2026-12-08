@@ -184,7 +184,7 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
     {
       title: 'Get source wiring',
       description:
-        'Returns the wiring a graph, or the unified API, composes each source with: type and field renames and merge keys, as generated (from the concepts in a graph, from clashing names in the unified API) and with any override applied, plus where each entry came from (`origins`).',
+        'Returns the wiring a graph, or the unified API, composes each source with: type and field renames and merge keys, as generated (in a graph from its concepts and from names its upstreams share, in the unified API from names graphs share) and with any override applied, plus where each entry came from (`origins`).',
       inputSchema: z.object({
         source: sourceArg.optional().describe('One source. Left out for every source that has wiring.'),
         graph: wiringGraphArg,

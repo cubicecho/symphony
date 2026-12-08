@@ -1,4 +1,5 @@
-// The wiring the unified gateway composes with: generated from the servable concepts, with users' overrides applied.
+// The wiring the unified gateway composes with: generated from the servable concepts and from names that clash
+// (name-clashes.ts), with users' overrides applied.
 //
 // Each graph, and the unified API, has wiring of its own. Overrides are keyed by source name, because that is what
 // wiring names. A source's overrides follow it through a rename (key and `upstream` both) and are deleted when it is,
@@ -30,11 +31,12 @@ import type { Database } from '../db/client.ts';
 import { wiringOverrides } from '../db/schema.ts';
 import { schemasByName } from './concept-service.ts';
 import { type ConflictSource, findFieldConflicts } from './field-conflicts.ts';
-import { clashWiring } from './name-clashes.ts';
+import { clashWiring, graphClashWiring } from './name-clashes.ts';
 import type { Scopes } from './scopes.ts';
 import {
   applyWiringOverrides,
   CONCEPT_SOURCE_NAME,
+  type DerivedWiring,
   deriveWiring,
   type EffectiveWiring,
   type SourceWiring,
@@ -153,18 +155,17 @@ function conceptSubgraphShape(concepts: readonly Concept[], schemas: ReadonlyMap
  * Lists every source the gateway will compose, with its effective wiring, for findFieldConflicts.
  *
  * @param schemas - Each upstream's cached schema, by name.
- * @param concepts - The servable concepts.
+ * @param conceptShape - The concept subgraph's schema, or null when there is none.
  * @param wiring - The effective wiring.
  * @returns The sources.
  */
 function conflictSources(
   schemas: ReadonlyMap<string, GraphQLSchema>,
-  concepts: readonly Concept[],
+  conceptShape: GraphQLSchema | null,
   wiring: readonly EffectiveWiring[],
 ): ConflictSource[] {
   const wiringOf = (name: string) => wiring.find((one) => one.upstream === name);
   const sources = [...schemas].map(([name, schema]) => ({ name, schema, wiring: wiringOf(name) }));
-  const conceptShape = conceptSubgraphShape(concepts, schemas);
   return conceptShape === null
     ? sources
     : [...sources, { name: CONCEPT_SOURCE_NAME, schema: conceptShape, wiring: wiringOf(CONCEPT_SOURCE_NAME) }];
@@ -184,6 +185,26 @@ function unifiedWiring(upstreams: readonly Upstream[]): SourceWiring[] {
         : [{ name, schema: schema.schema, isGraph: builtIn === true, createdAt: createdAt ?? new Date(0) }],
     ),
   );
+}
+
+/**
+ * Generates a graph's wiring: what its concepts merge, and the renames that keep its upstreams' clashing names apart.
+ *
+ * @param concepts - The servable concepts.
+ * @param upstreams - The graph's upstreams.
+ * @param conceptShape - The concept subgraph's schema, or null when there is none.
+ * @returns The wiring, and what stopped a concept's.
+ */
+function graphWiring(
+  concepts: readonly Concept[],
+  upstreams: readonly Upstream[],
+  conceptShape: GraphQLSchema | null,
+): DerivedWiring {
+  const derived = deriveWiring(concepts, schemasByName(upstreams));
+  const sources = upstreams.flatMap(({ name, schema, createdAt }) =>
+    schema === null ? [] : [{ name, schema: schema.schema, createdAt: createdAt ?? new Date(0) }],
+  );
+  return { wiring: graphClashWiring(sources, conceptShape, derived.wiring), problems: derived.problems };
 }
 
 /**
@@ -218,12 +239,15 @@ export function createWiringService(deps: WiringServiceDeps): WiringService {
       record.concept !== null && record.problems.length === 0 ? [record.concept] : [],
     );
     const schemas = schemasByName(upstreams);
+    const conceptShape = conceptSubgraphShape(servable, schemas);
     const derived =
-      scope === null ? { wiring: unifiedWiring(upstreams), problems: [] } : deriveWiring(servable, schemas);
+      scope === null
+        ? { wiring: unifiedWiring(upstreams), problems: [] }
+        : graphWiring(servable, upstreams, conceptShape);
     const names = sourceNamesOf(scope, upstreams);
     const overrides = rows.filter((row) => names.has(row.source)).map((row) => row.override);
     const wiring = applyWiringOverrides(derived.wiring, overrides);
-    const conflicts = findFieldConflicts(servable, conflictSources(schemas, servable, wiring));
+    const conflicts = findFieldConflicts(servable, conflictSources(schemas, conceptShape, wiring));
     return { wiring, problems: derived.problems, conflicts };
   };
 
