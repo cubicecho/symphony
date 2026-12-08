@@ -1,0 +1,68 @@
+{
+  "name": "ai-workspace",
+  "version": "0.1.0",
+  "description": "One Workspace across agent-router, llm-router and mcp-router, stored in each under one shared UUID.",
+  "slots": {
+    "agents": {
+      "description": "agent-router: workspaces, with their run limit.",
+      "requires": [
+        "Query.workspace",
+        "Query.workspaces",
+        "Mutation.createWorkspace",
+        "Mutation.updateWorkspace",
+        "Mutation.deleteWorkspace",
+        "CreateWorkspaceInput.id",
+        "Workspace.maxConcurrentRuns"
+      ],
+      "suggest": {
+        "name": "agent-router",
+        "url": "http://localhost:3100/graphql",
+        "kind": "graphql",
+        "headers": ["Authorization"]
+      }
+    },
+    "llm": {
+      "description": "llm-router: workspaces, each enabled or not for model calls.",
+      "requires": [
+        "Query.workspace",
+        "Query.workspaces",
+        "Mutation.createWorkspace",
+        "Mutation.updateWorkspace",
+        "Mutation.deleteWorkspace",
+        "CreateWorkspaceInput.id",
+        "Workspace.enabled"
+      ],
+      "suggest": { "name": "llm-router", "url": "http://llm-router:3000/graphql", "kind": "graphql", "headers": [] }
+    },
+    "mcp": {
+      "description": "mcp-router: workspaces, each enabled or not for its MCP servers.",
+      "requires": [
+        "Query.workspace",
+        "Query.workspaces",
+        "Mutation.createWorkspace",
+        "Mutation.updateWorkspace",
+        "Mutation.deleteWorkspace",
+        "CreateWorkspaceInput.id",
+        "Workspace.enabled"
+      ],
+      "suggest": {
+        "name": "mcp-router",
+        "url": "http://localhost:3300/graphql",
+        "kind": "graphql",
+        "headers": ["x-api-key"]
+      }
+    }
+  },
+  "graphs": [{ "key": "ai", "slots": ["agents", "llm", "mcp"] }],
+  "concepts": [{ "key": "workspace", "graph": "ai", "file": "concepts/workspace.json" }],
+  "modules": [
+    {
+      "key": "workspaces",
+      "file": "modules/workspaces.tsx",
+      "name": "AI workspaces",
+      "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them.",
+      "upstreams": ["ai", "agents", "llm", "mcp"]
+    }
+  ],
+  "pages": [{ "key": "workspaces", "title": "AI workspaces", "items": [{ "module": "workspaces", "fullWidth": true }] }]
+}

@@ -1,0 +1,40 @@
+{
+  "name": "Workspace",
+  "fields": [
+    { "name": "name", "mode": "shared" },
+    { "name": "slug", "mode": "shared" },
+    { "name": "description", "mode": "shared" },
+    { "name": "maxConcurrentRuns", "mode": "owned", "owner": "agents" },
+    { "name": "llmEnabled", "mode": "owned", "owner": "llm" },
+    { "name": "mcpEnabled", "mode": "owned", "owner": "mcp" }
+  ],
+  "members": [
+    {
+      "upstream": "agents",
+      "documents": {
+        "fetch": "query ($id: UUID!) {\n  workspace(where: { id: { eq: $id } }) { id name slug description maxConcurrentRuns }\n}",
+        "create": "mutation ($id: UUID!, $name: String!, $slug: String!, $description: String, $maxConcurrentRuns: Int) {\n  createWorkspace(\n    values: { id: $id, name: $name, slug: $slug, description: $description, maxConcurrentRuns: $maxConcurrentRuns }\n  ) { id }\n}",
+        "update": "mutation ($id: UUID!, $name: String, $slug: String, $description: String, $maxConcurrentRuns: Int) {\n  updateWorkspace(\n    where: { id: { eq: $id } }\n    set: { name: $name, slug: $slug, description: $description, maxConcurrentRuns: $maxConcurrentRuns }\n  ) { id }\n}",
+        "delete": "mutation ($id: UUID!) {\n  deleteWorkspace(where: { id: { eq: $id } }) { id }\n}"
+      }
+    },
+    {
+      "upstream": "llm",
+      "documents": {
+        "fetch": "query ($id: UUID!) {\n  workspace(where: { id: { eq: $id } }) { id name slug description llmEnabled: enabled }\n}",
+        "create": "mutation ($id: UUID!, $name: String!, $slug: String!, $description: String, $llmEnabled: Boolean) {\n  createWorkspace(values: { id: $id, name: $name, slug: $slug, description: $description, enabled: $llmEnabled }) { id }\n}",
+        "update": "mutation ($id: UUID!, $name: String, $slug: String, $description: String, $llmEnabled: Boolean) {\n  updateWorkspace(\n    where: { id: { eq: $id } }\n    set: { name: $name, slug: $slug, description: $description, enabled: $llmEnabled }\n  ) { id }\n}",
+        "delete": "mutation ($id: UUID!) {\n  deleteWorkspace(where: { id: { eq: $id } }) { id }\n}"
+      }
+    },
+    {
+      "upstream": "mcp",
+      "documents": {
+        "fetch": "query ($id: UUID!) {\n  workspace(where: { id: { eq: $id } }) { id name slug description mcpEnabled: enabled }\n}",
+        "create": "mutation ($id: UUID!, $name: String!, $slug: String!, $description: String, $mcpEnabled: Boolean) {\n  createWorkspace(values: { id: $id, name: $name, slug: $slug, description: $description, enabled: $mcpEnabled }) { id }\n}",
+        "update": "mutation ($id: UUID!, $name: String, $slug: String, $description: String, $mcpEnabled: Boolean) {\n  updateWorkspace(\n    where: { id: { eq: $id } }\n    set: { name: $name, slug: $slug, description: $description, enabled: $mcpEnabled }\n  ) { id }\n}",
+        "delete": "mutation ($id: UUID!) {\n  deleteWorkspace(where: { id: { eq: $id } }) { id }\n}"
+      }
+    }
+  ]
+}
