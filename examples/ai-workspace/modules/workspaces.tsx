@@ -331,6 +331,27 @@ function draftOf(workspace: Workspace): Draft {
 }
 
 /**
+ * Reads a create's result as the workspace it made, present where the create reached and missing elsewhere.
+ *
+ * @param result - The create's result.
+ * @param draft - What it was made from.
+ * @returns The workspace, or null when the create reached no service.
+ */
+function createdWorkspace(result: WriteResult, draft: Draft): Workspace | null {
+  const isAnywhere = result.results.some((one) => one.ok);
+  if (isAnywhere === false) {
+    return null;
+  }
+  const presence: Presence[] = APPS.map(({ app }) => ({
+    app,
+    status: isWrittenTo([result], app) ? 'PRESENT' : 'MISSING',
+    error: null,
+    data: null,
+  }));
+  return { id: result.id, name: draft.name, slug: draft.slug, description: draft.description, presence };
+}
+
+/**
  * Lists the services a workspace is not in yet, which a save attaches it to.
  *
  * @param workspace - The workspace, or null for a new one (which every service gets).
@@ -583,13 +604,16 @@ function McpPicker({
 /**
  * The create and edit dialog. A workspace is in every service: a create makes it in all three, and an edit attaches
  * it to any it is missing from. Its pools, providers and servers are saved in llm-router and mcp-router after the
- * concept's write, once that write reached them. Closing it with changes asks before throwing them away.
+ * concept's write, once that write reached them. A create that fails somewhere but reached a service turns the form
+ * into that workspace's edit form, so saving again finishes it rather than making a second one. Closing it with
+ * changes asks before throwing them away.
  *
  * @param props - The workspace being edited (null to create one), and what to do when done.
  * @returns The form.
  */
-function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onDone: () => void }) {
-  const [initial] = useState<Draft>(workspace === null ? EMPTY_DRAFT : draftOf(workspace));
+function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | null; onDone: () => void }) {
+  const [workspace, setWorkspace] = useState<Workspace | null>(given);
+  const [initial] = useState<Draft>(given === null ? EMPTY_DRAFT : draftOf(given));
   const [draft, setDraft] = useState<Draft>(initial);
   // Null until the reader changes a pick, so an untouched one shows (and keeps) what the router holds.
   const [llmPick, setLlmPick] = useState<LlmPick | null>(null);
@@ -661,6 +685,10 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
     try {
       const written = await write();
       const [first] = written;
+      const made = workspace === null && first !== undefined ? createdWorkspace(first, draft) : null;
+      if (made !== null) {
+        setWorkspace(made);
+      }
       const selectionProblems = first === undefined ? [] : await saveSelections(written, first.id);
       const problems = [...written.map(failures), ...selectionProblems].filter((one) => one !== null);
       if (problems.length > 0) {

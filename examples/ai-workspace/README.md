@@ -64,7 +64,8 @@ gives the routers' clashing fields.
 A save writes the concept first: `workspaceCreate` (which mints the shared id) or `workspaceUpdate`, plus
 `workspaceAttach` for any service the workspace is missing from (the form says which). Then, for each router the write
 reached and whose picks changed, it saves that router's picks by the workspace's id. A failure in any step is listed in
-the dialog by router, and the dialog stays open.
+the dialog by router, and the dialog stays open. After a create that reached any service, it stays open as that
+workspace's edit form, so saving again attaches it where it is missing instead of making a second one.
 
 - **llm-router** uses `setWorkspacePools` and `setWorkspaceMembers`, both by id, rather than `saveWorkspace`, which
   keys on the slug and names pools and providers by name. A provider taken out keeps its member, switched off, with
