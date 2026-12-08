@@ -1,0 +1,119 @@
+fragment PackageFields on Package {
+  id
+  name
+  version
+  description
+  source
+  ref
+  commit
+  installedAt
+  updatedAt
+  bindings {
+    slot
+    upstream {
+      id
+      name
+    }
+  }
+}
+
+fragment PackagePlanFields on PackagePlan {
+  name
+  version
+  description
+  source
+  ref
+  commit
+  installedVersion
+  installedCommit
+  canApply
+  problems
+  slots {
+    key
+    description
+    requires
+    upstream {
+      id
+      name
+    }
+    missing
+    problems
+    warnings
+    suggest {
+      name
+      url
+      kind
+      headers
+    }
+  }
+  changes {
+    kind
+    key
+    name
+    action
+    locallyModified
+    compileErrors {
+      ...CompileErrorFields
+    }
+    problems
+  }
+}
+
+query Packages {
+  packages {
+    ...PackageFields
+  }
+}
+
+query PlanPackage($source: String!, $ref: String, $bindings: [PackageBindingInput!]) {
+  planPackage(source: $source, ref: $ref, bindings: $bindings) {
+    ...PackagePlanFields
+  }
+}
+
+query ExportChoices {
+  modules {
+    id
+    name
+  }
+  pages {
+    slug
+    title
+  }
+  concepts {
+    id
+    name
+    graph {
+      name
+    }
+  }
+}
+
+mutation InstallPackage($source: String!, $ref: String, $bindings: [PackageBindingInput!]) {
+  installPackage(source: $source, ref: $ref, bindings: $bindings) {
+    package {
+      ...PackageFields
+    }
+  }
+}
+
+mutation UpdatePackage($name: String!, $ref: String, $bindings: [PackageBindingInput!]) {
+  updatePackage(name: $name, ref: $ref, bindings: $bindings) {
+    package {
+      ...PackageFields
+    }
+  }
+}
+
+mutation UninstallPackage($name: String!) {
+  uninstallPackage(name: $name)
+}
+
+mutation ExportPackage($input: ExportPackageInput!) {
+  exportPackage(input: $input) {
+    files {
+      path
+    }
+    archiveBase64
+  }
+}
