@@ -1,11 +1,7 @@
 import { useSearch } from '@tanstack/react-router';
 import { useRef } from 'react';
-import { Button } from '@/components/ui/button';
-import { Maximize2 } from '@/core/app-icons';
-import { ModuleCard } from '@/modules/module-card';
 import { spanStyle } from './column-span.ts';
-import { fullPageLinkOf } from './full-page-link.tsx';
-import { ItemMenu } from './item-menu.tsx';
+import { PageItem } from './page-item.tsx';
 import { useGridColumns } from './use-grid-columns.ts';
 import { type Page, useLimits } from './use-pages.ts';
 
@@ -17,13 +13,6 @@ interface PageGridProps {
   /** Told what went wrong when the server refuses an item's action. */
   onProblem: (problem: string) => void;
 }
-
-/**
- * The full-page button over an item outside edit mode: in its top corner, shown on hover or focus where there is
- * hover, and always on a touch screen.
- */
-const FULL_PAGE_BUTTON_CLASS =
-  'absolute top-2 right-2 z-10 motion-safe:transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100';
 
 /** A page's items in one grid, each its chosen width, each a live module. */
 export function PageGrid({ page, isEditing, onProblem }: PageGridProps) {
@@ -43,23 +32,7 @@ export function PageGrid({ page, isEditing, onProblem }: PageGridProps) {
     >
       {page.items.map((item, index) => (
         <li key={item.id} className="group relative flex min-w-0 flex-col gap-2" style={spanStyle(item, columns)}>
-          {isEditing ? (
-            <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-foreground/10 border-dashed px-2 py-1">
-              <span className="truncate text-foreground/60 text-sm">{item.module.name}</span>
-              <ItemMenu page={page} item={item} index={index} onProblem={onProblem} />
-            </div>
-          ) : (
-            <Button
-              variant="outline"
-              size="icon-xs"
-              aria-label={`Open ${item.module.name} full page`}
-              hint="Open full page"
-              className={FULL_PAGE_BUTTON_CLASS}
-              iconSlot={<Maximize2 />}
-              linkSlot={fullPageLinkOf(page.slug, item.id, search)}
-            />
-          )}
-          <ModuleCard module={item.module} itemId={item.id} />
+          <PageItem page={page} item={item} index={index} isEditing={isEditing} search={search} onProblem={onProblem} />
         </li>
       ))}
     </ul>
