@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { onFormSubmit } from '@/core/forms';
 import { messageOf } from '@/lib/error-message';
+import { SecretKeyAlert } from './secret-key-alert.tsx';
 import {
   type DiscoveredUpstream,
   type Upstream,
@@ -254,6 +255,7 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
 
   const kind = useStore(form.store, (state) => state.values.kind);
   const kindText = KIND_TEXT[kind];
+  const hasSecretHeader = useStore(form.store, (state) => state.values.headers.some((header) => header.secret));
 
   return (
     <DialogLayout
@@ -366,6 +368,7 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
                     />
                   </div>
                 ))}
+                {hasSecretHeader ? <SecretKeyAlert /> : null}
                 <div>
                   <Button
                     variant="outline"
