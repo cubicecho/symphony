@@ -96,7 +96,7 @@ describe('the packages migration', () => {
       [bangs.id]: 'module',
       [empty.id]: suffixed('module', empty.id),
       [japanese.id]: suffixed('module', japanese.id),
-      [cafe.id]: 'cafe-u-ni-code',
+      [cafe.id]: 'cafe-unicode',
       [longOne.id]: long,
       [cut.id]: `${'a'.repeat(66)}-b`,
       [cutBang.id]: suffixed(`${'a'.repeat(66)}-b`, cutBang.id),

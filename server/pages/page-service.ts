@@ -275,7 +275,7 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
       await ensureHome();
       const existing = await db.select({ slug: pages.slug }).from(pages);
       const taken = new Set(existing.map((row) => row.slug));
-      return insertPage(freeSlug(slugOf(clean, 'page'), taken), clean);
+      return insertPage(freeSlug(slugOf(clean, 'page', MAX_SLUG_CHARS), taken, MAX_SLUG_CHARS), clean);
     },
 
     save: async (input) => {

@@ -31,7 +31,7 @@ UPDATE "modules" m SET "slug" = s."slug" FROM (
   FROM (
     SELECT "id", "created_at",
       coalesce(nullif(trim(both '-' from left(
-        regexp_replace(lower(normalize("name", NFKD)), '[^a-z0-9]+', '-', 'g'), 80
+        regexp_replace(lower(regexp_replace(normalize("name", NFKD), '[\u0300-\u036f]', '', 'g')), '[^a-z0-9]+', '-', 'g'), 80
       )), ''), 'module') AS base
     FROM "modules"
   ) b

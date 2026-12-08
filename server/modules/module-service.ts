@@ -282,7 +282,11 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
    */
   const newSlug = async (name: string): Promise<string> => {
     const rows = await db.select({ slug: modules.slug }).from(modules);
-    return freeSlug(slugOf(name, 'module'), new Set(rows.map((row) => row.slug)));
+    return freeSlug(
+      slugOf(name, 'module', settings.maxSlugChars),
+      new Set(rows.map((row) => row.slug)),
+      settings.maxSlugChars,
+    );
   };
 
   /**
