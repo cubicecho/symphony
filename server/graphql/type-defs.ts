@@ -116,6 +116,17 @@ export const TYPE_DEFS = /* GraphQL */ `
     headers: [HeaderInput!]!
   }
 
+  input SaveUpstreamInput {
+    "Says which upstream: the one with this name is updated, or a new one is added."
+    name: String!
+    "Left out: GRAPHQL for a new upstream, the stored kind for an existing one."
+    kind: UpstreamKind
+    url: String!
+    "Required for an OPENAPI upstream; left out for a GRAPHQL one."
+    specUrl: String
+    headers: [HeaderInput!]!
+  }
+
   input UpdateUpstreamInput {
     id: ID!
     name: String!
@@ -196,8 +207,15 @@ export const TYPE_DEFS = /* GraphQL */ `
     title: String!
   }
 
+  input SavePageInput {
+    "Lower-case letters and digits joined by dashes. The page with this slug is retitled, or added. Left out, a new page gets a slug made from its title."
+    slug: String
+    title: String!
+  }
+
   input AddItemInput {
     pageSlug: String!
+    "The module's id or slug."
     moduleId: ID!
     columnSpan: Int
     fullWidth: Boolean
@@ -269,6 +287,13 @@ export const TYPE_DEFS = /* GraphQL */ `
   input GraphInput {
     name: String!
     upstreamIds: [ID!]!
+  }
+
+  input SaveGraphInput {
+    "Says which graph: the one with this name is updated, or a new one is added."
+    name: String!
+    "The upstreams in it, by id or name. They replace the ones it had."
+    upstreams: [String!]!
   }
 
   "One entity read and written across several upstreams of a graph, stored as data and served by the graph."
@@ -437,6 +462,8 @@ export const TYPE_DEFS = /* GraphQL */ `
     "Adds an upstream and introspects it. The upstream is kept even when introspection fails; refreshSchema tries again."
     addUpstream(input: AddUpstreamInput!): Upstream!
     updateUpstream(input: UpdateUpstreamInput!): Upstream!
+    "Adds the upstream with this name, introspecting it, or updates the one that has it. A secret header left blank keeps its stored value."
+    saveUpstream(input: SaveUpstreamInput!): Upstream!
     "Deletes an upstream with its modules, and their places on pages."
     deleteUpstream(id: ID!): Boolean!
     "Introspects the upstream again and replaces its cached schema."
@@ -447,6 +474,8 @@ export const TYPE_DEFS = /* GraphQL */ `
     saveModule(input: SaveModuleInput!): Module!
     deleteModule(id: ID!): Boolean!
     addPage(input: AddPageInput!): Page!
+    "Adds or retitles the page with the given slug; without one, adds a page as addPage does."
+    savePage(input: SavePageInput!): Page!
     "Home can't be deleted."
     deletePage(slug: String!): Boolean!
     addItem(input: AddItemInput!): Page!
@@ -456,6 +485,8 @@ export const TYPE_DEFS = /* GraphQL */ `
     removeItem(id: ID!): Page!
     addGraph(input: GraphInput!): Graph!
     updateGraph(id: ID!, input: GraphInput!): Graph!
+    "Adds the graph with this name, or replaces the upstreams of the one that has it."
+    saveGraph(input: SaveGraphInput!): Graph!
     "Deletes a graph with its concepts, proposals and wiring. Its upstreams stay. Refused while modules are written against it."
     deleteGraph(id: ID!): Boolean!
     "Stores a concept in a graph, replacing the one with the same name there. graph may be left out while there is only one. Refused with BAD_USER_INPUT and extensions.problems when it does not fit its members' schemas."

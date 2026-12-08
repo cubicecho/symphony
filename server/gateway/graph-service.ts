@@ -170,6 +170,12 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
 
     update: async (id, input) => write(input, await resolve(id)),
 
+    save: async (input) => {
+      const name = input.name.trim();
+      const namesake = (await list()).find((graph) => graph.name === name) ?? null;
+      return write(input, namesake);
+    },
+
     remove: async (id) => {
       const graph = await find(id);
       if (graph === null) {

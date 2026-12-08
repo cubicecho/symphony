@@ -154,6 +154,11 @@ export function withGraphUpstreams(deps: GraphUpstreamsDeps): UpstreamService {
       return upstreams.update(id, input);
     },
 
+    save: async (input) => {
+      await refuseReservedName(input);
+      return upstreams.save(input);
+    },
+
     remove: async (id) => {
       await refuseBuiltIn(id, 'removed');
       return upstreams.remove(id);

@@ -718,7 +718,7 @@ export function createUpstreamService(
     return { isOpen: true, events: followResults(row.name, response.body, options, secrets.redact) };
   };
 
-  return {
+  const service: UpstreamService = {
     list: async () => {
       const rows = await db.select().from(upstreams).orderBy(upstreams.name);
       return Promise.all(rows.map(toUpstream));
@@ -773,6 +773,14 @@ export function createUpstreamService(
         throw error;
       }
       return announce(UpstreamChange.Updated, updated, existing.name);
+    },
+
+    save: async (input) => {
+      const [existing] = await db
+        .select({ id: upstreams.id })
+        .from(upstreams)
+        .where(eq(upstreams.name, input.name.trim()));
+      return existing === undefined ? service.add(input) : service.update(existing.id, input);
     },
 
     remove: async (id) => {
@@ -835,6 +843,7 @@ export function createUpstreamService(
       }
     },
   };
+  return service;
 
   /**
    * Fetches one upstream's schema and stores it.

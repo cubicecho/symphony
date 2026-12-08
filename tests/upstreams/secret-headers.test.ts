@@ -72,6 +72,25 @@ describe('secret headers', () => {
     expect(await service.refresh('shop')).toMatchObject({ name: 'shop' });
   });
 
+  it('keeps the stored secret when saveUpstream repeats the upstream with the secret left blank', async () => {
+    const result = await graphql({
+      schema: buildSchema(),
+      source:
+        'mutation($input: SaveUpstreamInput!) { saveUpstream(input: $input) { name headers { name value secret valueSet } } }',
+      variableValues: {
+        input: { name: 'shop', url: FIXTURE_URL, headers: [{ name: 'authorization', value: '', secret: true }] },
+      },
+      contextValue: { upstreams: service },
+    });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      saveUpstream: { name: 'shop', headers: [{ name: 'authorization', value: '', secret: true, valueSet: true }] },
+    });
+    expect(await service.list()).toHaveLength(1);
+    const body = await service.execute('shop', { query: '{ orders(first: 1) { id } }' });
+    expect(body.errors).toBeUndefined();
+  });
+
   it('refuses a new secret with no value', async () => {
     await expect(
       service.add({ name: 'blank', url: FIXTURE_URL, headers: [{ name: 'authorization', secret: true }] }),
