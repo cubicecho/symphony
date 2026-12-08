@@ -27,10 +27,12 @@ ALTER TABLE "modules" ADD COLUMN "slug" text;--> statement-breakpoint
 UPDATE "modules" m SET "slug" = s."slug" FROM (
   SELECT "id",
     CASE WHEN row_number() OVER (PARTITION BY base ORDER BY "created_at", "id") = 1 THEN base
-      ELSE base || '-' || right("id"::text, 12) END AS "slug"
+      ELSE rtrim(left(base, 67), '-') || '-' || right("id"::text, 12) END AS "slug"
   FROM (
     SELECT "id", "created_at",
-      coalesce(nullif(trim(both '-' from regexp_replace(lower("name"), '[^a-z0-9]+', '-', 'g')), ''), 'module') AS base
+      coalesce(nullif(trim(both '-' from left(
+        regexp_replace(lower(normalize("name", NFKD)), '[^a-z0-9]+', '-', 'g'), 80
+      )), ''), 'module') AS base
     FROM "modules"
   ) b
 ) s WHERE m."id" = s."id";--> statement-breakpoint
