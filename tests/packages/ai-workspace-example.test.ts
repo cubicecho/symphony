@@ -161,7 +161,7 @@ describe('planning the ai-workspace example', () => {
     expect(slots).toEqual(ROUTERS.map((router) => [router.slot, router.name, PackageBindingSource.Suggested, []]));
   });
 
-  it('makes the graph, the concept, the module and the page', () => {
+  it('makes the graph, the concept, the modules and the page', () => {
     const made = [...plan.graphs, ...plan.concepts, ...plan.modules, ...plan.pages].map((one) => [
       one.name,
       one.action,
@@ -170,7 +170,19 @@ describe('planning the ai-workspace example', () => {
       ['ai-workspace-ai', PackageAction.Create],
       ['Workspace', PackageAction.Create],
       ['AI workspaces', PackageAction.Create],
+      ['LLM providers', PackageAction.Create],
+      ['MCP servers', PackageAction.Create],
       ['AI workspaces', PackageAction.Create],
+    ]);
+  });
+
+  it('compiles the setup modules against their own router', () => {
+    const setup = plan.modules
+      .slice(1)
+      .map((one) => [one.name, one.upstreams.map((upstream) => upstream.alias), one.compile.errors]);
+    expect(setup).toEqual([
+      ['LLM providers', ['llm'], []],
+      ['MCP servers', ['mcp'], []],
     ]);
   });
 

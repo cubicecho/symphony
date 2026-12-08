@@ -11,15 +11,17 @@ the workspace uses in llm-router (pools and providers) and mcp-router (MCP serve
 
 ## What it makes
 
-| Kind    | Key          | What                                                                                          |
-| ------- | ------------ | --------------------------------------------------------------------------------------------- |
-| Slots   | `agents`     | agent-router                                                                                  |
-|         | `llm`        | llm-router                                                                                    |
-|         | `mcp`        | mcp-router                                                                                    |
-| Graph   | `ai`         | `ai-workspace-ai`, over the three slots                                                       |
-| Concept | `workspace`  | `Workspace`, in the `ai` graph ([concepts/workspace.json](concepts/workspace.json))           |
-| Module  | `workspaces` | **AI workspaces**: the list, where each exists, and a form with [pickers](#the-forms-pickers) |
-| Page    | `workspaces` | **AI workspaces** (`ai-workspace-workspaces`), with the module full width                     |
+| Kind    | Key             | What                                                                                                                         |
+| ------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Slots   | `agents`        | agent-router                                                                                                                 |
+|         | `llm`           | llm-router                                                                                                                   |
+|         | `mcp`           | mcp-router                                                                                                                   |
+| Graph   | `ai`            | `ai-workspace-ai`, over the three slots                                                                                      |
+| Concept | `workspace`     | `Workspace`, in the `ai` graph ([concepts/workspace.json](concepts/workspace.json))                                          |
+| Module  | `workspaces`    | **AI workspaces**: the list, where each exists, and a form with [pickers](#the-forms-pickers)                                |
+|         | `llm-providers` | **LLM providers**: llm-router's providers and pools, over the `llm` slot ([setup](#setting-up-what-the-pickers-choose-from)) |
+|         | `mcp-servers`   | **MCP servers**: mcp-router's servers, over the `mcp` slot ([setup](#setting-up-what-the-pickers-choose-from))               |
+| Page    | `workspaces`    | **AI workspaces** (`ai-workspace-workspaces`), with the three modules full width, in that order                              |
 
 ### The Workspace concept
 
@@ -76,6 +78,19 @@ workspace's edit form, so saving again attaches it where it is missing instead o
   switch included. Overrides are set in mcp-router's own UI.
 - **agent-router** has its own per-workspace link to another service, its MCP link (`setWorkspaceMcp`), but it takes
   an mcp-router endpoint URL and key, so the form leaves it to agent-router's UI.
+
+## Setting up what the pickers choose from
+
+The workspace form's pickers choose from what each router already has, so the page also sets those up:
+
+- **LLM providers** (`modules/llm-providers.tsx`, alias `llm`):
+  - **Providers:** name, display name, base URL, API key, extra headers, description, and whether it takes calls. The key is typed into a password box and never shown back: llm-router serves only whether one is set. Left blank on edit, it keeps the stored key, and **Clear key** removes it. A provider has no model list of its own: it serves whatever its server lists.
+  - **Pools:** how they pick a target (least busy, in turn, at random), sticky conversations, load factor, and the ordered targets, each a provider and one of the models it lists now. A pool and its targets save in one `savePool`.
+- **MCP servers** (`modules/mcp-servers.tsx`, alias `mcp`):
+  - **Add** from a registry (searched by name), an npm or PyPI package, a program, or an HTTP address with headers and an optional OAuth client.
+  - **Each row** shows the server's state, tool count, sign-in and last error, with Edit, Restart, Turn on/off, Delete (type its name), and Check sign-in / Sign out.
+  - Env and header values are typed into password boxes, and a stored one shows blank: left blank, the value mcp-router already holds is sent back. mcp-router returns stored values to a key that can manage servers, so they do reach the browser, unshown.
+  - **Signing in** to an OAuth server is left to mcp-router's own UI: its API does not say what its public address is, so there is nothing to link to.
 
 ## Install
 

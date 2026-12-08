@@ -22,7 +22,7 @@
       }
     },
     "llm": {
-      "description": "llm-router: workspaces, each enabled or not for model calls, with the pools and providers each serves.",
+      "description": "llm-router: workspaces, each enabled or not for model calls, with the pools and providers each serves; and the providers and pools themselves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -36,12 +36,31 @@
         "Query.pools",
         "Query.providers",
         "Mutation.setWorkspacePools",
-        "Mutation.setWorkspaceMembers"
+        "Mutation.setWorkspaceMembers",
+        "Query.providerModels",
+        "Mutation.saveProvider",
+        "Mutation.deleteProvider",
+        "Mutation.savePool",
+        "Mutation.deletePool",
+        "Provider.baseUrl",
+        "Provider.headers",
+        "Provider.apiKeySet",
+        "Pool.strategy",
+        "Pool.affinity",
+        "Pool.maxLoadFactor",
+        "Pool.targets",
+        "SaveProviderInput.headers",
+        "SaveTargetInput.provider"
       ],
-      "suggest": { "name": "llm-router", "url": "http://llm-router:3000/graphql", "kind": "graphql", "headers": [] }
+      "suggest": {
+        "name": "llm-router",
+        "url": "http://llm-router:3000/graphql",
+        "kind": "graphql",
+        "headers": []
+      }
     },
     "mcp": {
-      "description": "mcp-router: workspaces, each enabled or not, with the MCP servers each exposes.",
+      "description": "mcp-router: workspaces, each enabled or not, with the MCP servers each exposes; and the servers themselves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -53,7 +72,27 @@
         "Workspace.members",
         "Query.servers",
         "Mutation.saveWorkspace",
-        "SaveWorkspaceInput.id"
+        "SaveWorkspaceInput.id",
+        "Query.serverRuntimes",
+        "Query.registries",
+        "Query.registryServers",
+        "Mutation.installServer",
+        "Mutation.updateServer",
+        "Mutation.deleteServer",
+        "Mutation.restartServer",
+        "Mutation.checkServerOAuth",
+        "Mutation.signOutServerOAuth",
+        "Server.source",
+        "Server.transport",
+        "Server.env",
+        "Server.idleTimeoutMs",
+        "ServerRuntime.state",
+        "ServerRuntime.lastError",
+        "ServerRuntime.oauth",
+        "InstallServerInput.packageSelector",
+        "InstallServerInput.oauthClient",
+        "EditServerInput.transport",
+        "EditServerInput.oauthClient"
       ],
       "suggest": {
         "name": "mcp-router",
@@ -63,8 +102,19 @@
       }
     }
   },
-  "graphs": [{ "key": "ai", "slots": ["agents", "llm", "mcp"] }],
-  "concepts": [{ "key": "workspace", "graph": "ai", "file": "concepts/workspace.json" }],
+  "graphs": [
+    {
+      "key": "ai",
+      "slots": ["agents", "llm", "mcp"]
+    }
+  ],
+  "concepts": [
+    {
+      "key": "workspace",
+      "graph": "ai",
+      "file": "concepts/workspace.json"
+    }
+  ],
   "modules": [
     {
       "key": "workspaces",
@@ -72,7 +122,40 @@
       "name": "AI workspaces",
       "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them, with the pools, providers and MCP servers each uses.",
       "upstreams": ["ai", "llm", "mcp"]
+    },
+    {
+      "key": "llm-providers",
+      "file": "modules/llm-providers.tsx",
+      "name": "LLM providers",
+      "description": "llm-router's providers (base URL, API key, headers) and pools (strategy and targets): what the workspace form picks from.",
+      "upstreams": ["llm"]
+    },
+    {
+      "key": "mcp-servers",
+      "file": "modules/mcp-servers.tsx",
+      "name": "MCP servers",
+      "description": "mcp-router's servers: install from a registry, npm, PyPI, a program or an HTTP address; edit, restart, turn on or off, delete, and check sign-in.",
+      "upstreams": ["mcp"]
     }
   ],
-  "pages": [{ "key": "workspaces", "title": "AI workspaces", "items": [{ "module": "workspaces", "fullWidth": true }] }]
+  "pages": [
+    {
+      "key": "workspaces",
+      "title": "AI workspaces",
+      "items": [
+        {
+          "module": "workspaces",
+          "fullWidth": true
+        },
+        {
+          "module": "llm-providers",
+          "fullWidth": true
+        },
+        {
+          "module": "mcp-servers",
+          "fullWidth": true
+        }
+      ]
+    }
+  ]
 }
