@@ -8,7 +8,7 @@ export const CompileStage = {
   Source: 'SOURCE',
   /** It imports something modules may not use. */
   Imports: 'IMPORTS',
-  /** A `gql` document does not parse, does not validate against its upstream's schema, or names no upstream of the module. */
+  /** A `gql` document does not parse, does not validate against its upstream's schema, or names no alias of the module's upstreams. */
   Graphql: 'GRAPHQL',
   /** A literal `RouteLink to` or `navigate` path matches no route the module's `Routes` declare, or is not a path. */
   Routes: 'ROUTES',
@@ -38,8 +38,8 @@ export interface CompileResult {
 
 /** One upstream a module reads, as a compile sees it. */
 export interface CompileUpstream {
-  /** What `gql.from('<name>')` calls it. */
-  name: string;
+  /** What `gql.from('<alias>')` calls it: the alias the module gave it, unique within the module. */
+  alias: string;
   /** Its cached schema, or null when it was never fetched: then its documents only have to parse. */
   schema: GraphQLSchema | null;
 }

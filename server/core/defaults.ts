@@ -97,6 +97,8 @@ export interface ModuleSettings {
   maxNameChars: number;
   /** Most upstreams one module may read. */
   maxUpstreams: number;
+  /** Longest module slug, in characters. */
+  maxSlugChars: number;
 }
 
 export const MODULE_DEFAULTS: Readonly<ModuleSettings> = Object.freeze({
@@ -104,6 +106,7 @@ export const MODULE_DEFAULTS: Readonly<ModuleSettings> = Object.freeze({
   maxDocuments: 20,
   maxNameChars: 80,
   maxUpstreams: 8,
+  maxSlugChars: 80,
 });
 
 /** How a page lays out its modules. */

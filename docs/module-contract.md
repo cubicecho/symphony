@@ -57,13 +57,14 @@ export default function RecentOrders() {
    - `@/lib/utils` (`cn`, for joining class names)
 
    Anything else, a relative import or an npm package, is an error.
-3. **Every GraphQL document is a `gql` or `gql.from('<upstream>')` tagged template with no `${…}` inside
+3. **Every GraphQL document is a `gql` or `gql.from('<alias>')` tagged template with no `${…}` inside
    it.** Variables go in `variables`, never into the text. Each document must parse and validate against
    its upstream's schema, as Symphony last fetched it. Errors point at the line and column in your file.
 4. **A plain `gql` document goes to the module's default upstream**, the first one it lists.
-   A document for another of its upstreams is tagged `gql.from('<name>')`, with the upstream's name as a
-   string literal, so the compiler knows which schema to check it against. A name the module does not
-   list is an error.
+   A document for another of its upstreams is tagged `gql.from('<alias>')`, with the alias the module
+   gave that upstream as a string literal, so the compiler knows which schema to check it against. An
+   upstream's alias is its name unless the module gives it another (see "More than one upstream"). An
+   alias the module does not have is an error.
 5. **Every `RouteLink to` and `navigate` path the compiler can read matches a route** in the module's
    `<Routes routes={{…}}>` (see "Routes inside a module"). A string literal is checked as it is; in a template
    literal each `${…}` stands for one `:param` segment, so encode the value in it (`${encodeURIComponent(id)}`). A
@@ -255,6 +256,22 @@ const PEOPLE = gql.from('unified')`
 `;
 ```
 
+### Aliases
+
+The source never depends on what an upstream is called in Symphony: it calls each of its upstreams by an
+**alias** stored with the module. An upstream listed by name or id is called by its name at the time of the
+save; to choose the alias yourself, list it as `{ "upstream": "<name or id>", "alias": "<alias>" }`:
+
+```json
+{ "upstreams": ["orders", { "upstream": "people directory", "alias": "people" }] }
+```
+
+Then `gql.from('people')` goes to the `people directory` upstream. An alias is written as an upstream's
+name is (letters, digits, spaces, dots, dashes and underscores, starting with a letter or digit, at most 60
+characters), and no two of a module's upstreams may have the same one. The alias is stored, so renaming an
+upstream later leaves the module compiling: it keeps calling the upstream by the alias it was saved with.
+`get_module` and `list_modules` show an aliased upstream as `name as alias`.
+
 ## Styling
 
 - Build from cubeui shells first (`CardLayout`, `PropertyList`, `StatTile`, `Table`, `List`, `ListItem`,
@@ -271,4 +288,6 @@ const PEOPLE = gql.from('unified')`
 2. `run_query` to try a document and see real data before writing the component.
 3. `list_components` and `get_component_docs` for the shells you use.
 4. `submit_module` with the whole file and its `upstreams`, the default first. Read the errors, fix, and submit again with the same `id`
-   until `ok` is true. A person then places it on a page.
+   until `ok` is true. A person then places it on a page. A `slug` (lower-case words joined by dashes, such as
+   `recent-orders`) may be passed instead of the `id`: a submit with a slug no module has makes one with it, and
+   one with a slug a module has updates that module.

@@ -44,7 +44,7 @@ export default function RecentOrders() {
  * @returns The result.
  */
 function compile(source: string, withSchema = true): Promise<CompileResult> {
-  const upstreams = [{ name: SHOP, schema: withSchema ? schema : null }];
+  const upstreams = [{ alias: SHOP, schema: withSchema ? schema : null }];
   return compileModule({ source, fileName: 'test-module', upstreams, allowedImports });
 }
 
@@ -56,8 +56,8 @@ function compile(source: string, withSchema = true): Promise<CompileResult> {
  */
 function compileTwo(source: string): Promise<CompileResult> {
   const upstreams = [
-    { name: SHOP, schema },
-    { name: MEMOS, schema: memoSchema },
+    { alias: SHOP, schema },
+    { alias: MEMOS, schema: memoSchema },
   ];
   return compileModule({ source, fileName: 'test-module', upstreams, allowedImports });
 }

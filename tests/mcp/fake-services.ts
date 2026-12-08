@@ -13,6 +13,8 @@ import {
   type Graph,
   type ModuleRecord,
   ModuleStatus,
+  type ModuleUpstream,
+  type ModuleUpstreamInput,
   type PageService,
   ProposalStatus,
   type Services,
@@ -58,7 +60,7 @@ function fakeCompile(source: string): CompileResult {
 export interface FakeCalls {
   executed: { id: string; query: string }[];
   /** The upstreams each check_module call passed, in order. */
-  checked: string[][];
+  checked: ModuleUpstreamInput[][];
 }
 
 /**
@@ -154,15 +156,18 @@ export function createFakeServices(
       },
       recheck: async () => 0,
       save: async (input) => {
-        const upstreamIds: string[] = [];
-        for (const ref of input.upstreams) {
+        const listed: ModuleUpstream[] = [];
+        for (const entry of input.upstreams) {
+          const ref = typeof entry === 'string' ? entry : entry.upstream;
           const upstream = await find(ref);
           if (upstream === null) {
             throw notFound(`No upstream "${ref}".`);
           }
-          upstreamIds.push(upstream.id);
+          const alias = typeof entry === 'string' ? undefined : entry.alias;
+          listed.push({ upstreamId: upstream.id, alias: alias ?? upstream.name });
         }
-        const previous = input.id === undefined ? undefined : modules.get(input.id);
+        const bySlug = [...modules.values()].find((module) => module.slug === input.slug);
+        const previous = input.id === undefined ? bySlug : modules.get(input.id);
         const isUnknownId = input.id !== undefined && previous === undefined;
         if (isUnknownId) {
           throw notFound(`No module "${input.id}".`);
@@ -170,9 +175,10 @@ export function createFakeServices(
         const compile = fakeCompile(input.source);
         const module: ModuleRecord = {
           id: previous?.id ?? `m${modules.size + 1}`,
+          slug: previous?.slug ?? input.slug ?? `module-${modules.size + 1}`,
           name: input.name,
           description: input.description ?? '',
-          upstreamIds,
+          upstreams: listed,
           source: input.source,
           compiled: compile.compiled,
           status: compile.ok ? ModuleStatus.Ready : ModuleStatus.Failed,

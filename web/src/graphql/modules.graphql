@@ -19,6 +19,13 @@ fragment ModuleSummaryFields on Module {
     proxyPath
     builtIn
   }
+  aliases {
+    alias
+    upstream {
+      id
+      proxyPath
+    }
+  }
 }
 
 fragment ModuleFields on Module {

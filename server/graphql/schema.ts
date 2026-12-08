@@ -1,6 +1,6 @@
 // The admin API's resolvers over the shared services. Agents reach the same services through /mcp.
 
-import { notFound } from '@cubicecho/server-kit/graphql';
+import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { GraphQLScalarType, type GraphQLSchema, valueFromASTUntyped } from 'graphql';
 import { createSchema } from 'graphql-yoga';
 import { LAYOUT_DEFAULTS, MODULE_DEFAULTS } from '../core/defaults.ts';
@@ -107,6 +107,23 @@ async function scopeOf(ctx: Context, graph: string | null | undefined): Promise<
   return graph == null ? null : (await ctx.graphs.resolve(graph)).id;
 }
 
+/**
+ * Finds one of a module's upstreams.
+ *
+ * @param ctx - The services.
+ * @param module - The module.
+ * @param upstreamId - The upstream's id.
+ * @returns The upstream.
+ * @throws NOT_FOUND when it is gone.
+ */
+async function requireUpstream(ctx: Context, module: ModuleRecord, upstreamId: string): Promise<Upstream> {
+  const upstream = await ctx.upstreams.find(upstreamId);
+  if (upstream === null) {
+    throw notFound(`Module ${module.name}'s upstream ${upstreamId} is gone.`);
+  }
+  return upstream;
+}
+
 /** What adding or changing a graph takes, as the API names it. */
 interface GraphArgs {
   name: string;
@@ -175,19 +192,30 @@ export function buildSchema(): GraphQLSchema {
           args: {
             input: {
               id?: string | null;
+              slug?: string | null;
               name: string;
               description?: string | null;
-              upstreamIds: string[];
+              upstreamIds?: string[] | null;
+              upstreams?: { upstream: string; alias?: string | null }[] | null;
               source: string;
             };
           },
           ctx: Context,
         ) => {
-          const { id, description, upstreamIds, ...rest } = args.input;
+          const { id, slug, description, upstreamIds, upstreams, ...rest } = args.input;
+          const isBothGiven = upstreamIds != null && upstreams != null;
+          if (isBothGiven) {
+            throw badInput('Pass upstreamIds or upstreams, not both.');
+          }
+          const listed =
+            upstreams?.map(({ upstream, alias }) => (alias == null ? upstream : { upstream, alias })) ??
+            upstreamIds ??
+            [];
           const saved = await ctx.modules.save({
             ...rest,
-            upstreams: upstreamIds,
+            upstreams: listed,
             ...(id == null ? {} : { id }),
+            ...(slug == null ? {} : { slug }),
             ...(description == null ? {} : { description }),
           });
           return saved.module;
@@ -294,14 +322,13 @@ export function buildSchema(): GraphQLSchema {
       },
       Module: {
         upstreams: (module: ModuleRecord, _args: unknown, ctx: Context) =>
+          Promise.all(module.upstreams.map(({ upstreamId }) => requireUpstream(ctx, module, upstreamId))),
+        aliases: (module: ModuleRecord, _args: unknown, ctx: Context) =>
           Promise.all(
-            module.upstreamIds.map(async (id) => {
-              const upstream = await ctx.upstreams.find(id);
-              if (upstream === null) {
-                throw notFound(`Module ${module.name}'s upstream ${id} is gone.`);
-              }
-              return upstream;
-            }),
+            module.upstreams.map(async ({ upstreamId, alias }) => ({
+              alias,
+              upstream: await requireUpstream(ctx, module, upstreamId),
+            })),
           ),
         codeUrl: codeUrlOf,
         updatedAt: (module: ModuleRecord) => module.updatedAt.toISOString(),

@@ -301,24 +301,24 @@ function checkDocument(
 /**
  * Finds the upstream a document is for.
  *
- * @param name - The name `gql.from` passed, or null for a plain `gql`.
+ * @param alias - The alias `gql.from` passed, or null for a plain `gql`.
  * @param upstreams - The module's upstreams, the default first.
- * @returns The upstream, or undefined when the module does not read one by that name.
+ * @returns The upstream, or undefined when the module gave none that alias.
  */
-function upstreamFor(name: string | null, upstreams: readonly CompileUpstream[]): CompileUpstream | undefined {
-  return name === null ? upstreams[0] : upstreams.find((upstream) => upstream.name === name);
+function upstreamFor(alias: string | null, upstreams: readonly CompileUpstream[]): CompileUpstream | undefined {
+  return alias === null ? upstreams[0] : upstreams.find((upstream) => upstream.alias === alias);
 }
 
 /**
- * Explains a `gql.from` name the module does not read.
+ * Explains a `gql.from` alias the module does not have.
  *
- * @param name - The name.
+ * @param alias - The alias.
  * @param upstreams - The module's upstreams.
  * @returns An actionable message.
  */
-function unknownUpstreamMessage(name: string, upstreams: readonly CompileUpstream[]): string {
-  const names = upstreams.map((upstream) => `"${upstream.name}"`).join(', ');
-  return `gql.from('${name}') names an upstream this module does not read. Its upstreams are ${names}: use one of those names, or add "${name}" to the module's upstreams (list_upstreams names them all).`;
+function unknownUpstreamMessage(alias: string, upstreams: readonly CompileUpstream[]): string {
+  const aliases = upstreams.map((upstream) => `"${upstream.alias}"`).join(', ');
+  return `gql.from('${alias}') names an upstream this module does not read. Its upstreams are ${aliases}: use one of those, or add "${alias}" to the module's upstreams (list_upstreams names them all).`;
 }
 
 /**
