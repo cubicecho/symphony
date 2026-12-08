@@ -1451,7 +1451,8 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
             variant="positive"
             content={workspace === null ? 'Create' : 'Save'}
             loading={isSaving}
-            disabled={draft.name.trim() === '' || draft.slug.trim() === ''}
+            // A new workspace starts with every server, so Create waits for mcp-router to say which there are.
+            disabled={draft.name.trim() === '' || draft.slug.trim() === '' || (isNew && mcpChoices.data === undefined)}
             onClick={save}
           />
         </>
