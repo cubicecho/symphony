@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { gql, useMutation, useQuery } from 'symphony';
 import { CardLayout } from '@/components/card-layout';
 import { ConfirmButton } from '@/components/confirm-button';
+import { DialogLayout } from '@/components/dialog-layout';
 import { EmptyState } from '@/components/empty-state';
 import { FieldRow } from '@/components/field-row';
 import { FormField } from '@/components/form-field';
@@ -190,13 +191,16 @@ function draftOf(workspace: Workspace): Draft {
 }
 
 /**
- * The create and edit form. On edit, a service the workspace is not in yet is attached when ticked.
+ * The create and edit dialog. On edit, a service the workspace is not in yet is attached when ticked. Closing it
+ * with changes asks before throwing them away.
  *
  * @param props - The workspace being edited (null to create one), what it is in, and what to do when done.
  * @returns The form.
  */
 function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onDone: () => void }) {
-  const [draft, setDraft] = useState<Draft>(workspace === null ? EMPTY_DRAFT : draftOf(workspace));
+  const [initial] = useState<Draft>(workspace === null ? EMPTY_DRAFT : draftOf(workspace));
+  const [draft, setDraft] = useState<Draft>(initial);
+  const isChanged = JSON.stringify(draft) !== JSON.stringify(initial);
   const [error, setError] = useState<string | null>(null);
   const create = useMutation<{ workspaceCreate: WriteResult }>(CREATE);
   const update = useMutation<{ workspaceUpdate: WriteResult }>(UPDATE);
@@ -211,7 +215,8 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
     llm: { llmEnabled: draft.llmEnabled },
     mcp: { mcpEnabled: draft.mcpEnabled },
   };
-  const shared = { name: draft.name, slug: draft.slug, description: draft.description || null };
+  // An empty description is sent as '', not null: agent-router keeps it NOT NULL, and refuses a null.
+  const shared = { name: draft.name, slug: draft.slug, description: draft.description };
 
   // Every write that reached the services, so one that failed somewhere keeps the form open with why.
   const write = async (): Promise<WriteResult[]> => {
@@ -243,9 +248,17 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
   };
 
   return (
-    <CardLayout
-      level={3}
+    <DialogLayout
+      open
+      onOpenChange={(isOpen) => {
+        if (isOpen === false) {
+          onDone();
+        }
+      }}
+      size="lg"
       title={workspace === null ? 'New workspace' : `Edit ${workspace.name ?? workspace.id}`}
+      description="Shared fields go to every service it is in; the rest belong to one service."
+      hasUnsavedChanges={isChanged && isSaving === false}
       contentSlot={
         <div className="flex flex-col gap-3">
           <FieldRow
@@ -321,9 +334,9 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
           />
         </div>
       }
-      footerActionsSlot={
+      footerActionsSlot={(close) => (
         <>
-          <Button variant="outline" content="Cancel" onClick={onDone} />
+          <Button variant="outline" content="Cancel" onClick={close} />
           <Button
             variant="positive"
             content={workspace === null ? 'Create' : 'Save'}
@@ -332,7 +345,7 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
             onClick={save}
           />
         </>
-      }
+      )}
     />
   );
 }
