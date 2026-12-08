@@ -10,7 +10,7 @@ import { Ellipsis, GitBranch, Layers, Plus, Server } from '@/components/ui/icons
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
 import { ThemePicker } from '@/components/ui/theme-picker';
 import { useThemePreference } from '@/components/ui/theme-preference';
-import { Blocks, House, LayoutGrid, Music, Waypoints } from '@/core/app-icons';
+import { Blocks, House, LayoutGrid, Music, Package, Waypoints } from '@/core/app-icons';
 import { PageDialog } from '@/pages/page-dialog';
 import { HOME_SLUG, type Page, usePages } from '@/pages/use-pages';
 
@@ -21,6 +21,7 @@ const UPSTREAMS_PATH = '/upstreams';
 const GRAPHS_PATH = '/graphs';
 const CONCEPTS_PATH = '/concepts';
 const WIRING_PATH = '/wiring';
+const PACKAGES_PATH = '/packages';
 const NEW_PAGE_LABEL = 'Add page';
 
 export const Route = createRootRoute({
@@ -97,7 +98,7 @@ function BarMoreMenu({ pages, onNewPage }: { pages: readonly Page[]; onNewPage: 
 }
 
 /**
- * The app shell: the pages, then Modules, Upstreams, Graphs, Concepts and Wiring, in the sidebar beside whichever screen the route
+ * The app shell: the pages, then Modules, Upstreams, Graphs, Concepts, Wiring and Packages, in the sidebar beside whichever screen the route
  * draws; on a phone, a bar across the top instead.
  *
  * @remarks
@@ -116,6 +117,7 @@ function Shell() {
   const isGraphs = pathname.startsWith(GRAPHS_PATH);
   const isConcepts = pathname.startsWith(CONCEPTS_PATH);
   const isWiring = pathname.startsWith(WIRING_PATH);
+  const isPackages = pathname.startsWith(PACKAGES_PATH);
 
   /**
    * Whether a page's row is the one showing.
@@ -147,6 +149,7 @@ function Shell() {
             <BarLink to={GRAPHS_PATH} label="Graphs" iconSlot={<Waypoints />} active={isGraphs} />
             <BarLink to={CONCEPTS_PATH} label="Concepts" iconSlot={<Layers />} active={isConcepts} />
             <BarLink to={WIRING_PATH} label="Wiring" iconSlot={<GitBranch />} active={isWiring} />
+            <BarLink to={PACKAGES_PATH} label="Packages" iconSlot={<Package />} active={isPackages} />
           </>
         }
         actionSlot={<BarMoreMenu pages={pages} onNewPage={startCreating} />}
@@ -200,6 +203,7 @@ function Shell() {
                       <SidebarLink to={GRAPHS_PATH} label="Graphs" iconSlot={<Waypoints />} active={isGraphs} />
                       <SidebarLink to={CONCEPTS_PATH} label="Concepts" iconSlot={<Layers />} active={isConcepts} />
                       <SidebarLink to={WIRING_PATH} label="Wiring" iconSlot={<GitBranch />} active={isWiring} />
+                      <SidebarLink to={PACKAGES_PATH} label="Packages" iconSlot={<Package />} active={isPackages} />
                     </>
                   }
                 />
