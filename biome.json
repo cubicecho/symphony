@@ -16,6 +16,7 @@
       "!**/*.gen.ts",
       "!**/storybook-static",
       "!tests/fixtures/data",
+      "!tests/fixtures/ai-router",
       "!CHANGELOG.md",
       "!server/catalog/docs",
       "!server/catalog/registry.json"
