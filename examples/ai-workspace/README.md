@@ -5,9 +5,10 @@ mcp-router. Each service keeps its own workspaces; this package treats the three
 shared UUID. A create lands in every service, or only the ones you tick, and the list shows where each workspace
 exists.
 
-> **Status: it does not install yet.** The concept engine can't express the routers' workspaces today, so the plan
-> refuses the concept. See [What stops it](#what-stops-it). The package is kept as the target the engine is
-> working towards, and `tests/packages/ai-workspace-example.test.ts` pins exactly where it falls short.
+> **Status: it installs, but does not work yet.** The concept validates, but its graph can't serve it: the wiring
+> and the graphs can't express the routers' workspaces today. See [What stops it](#what-stops-it). The package is
+> kept as the target Symphony is working towards, and `tests/packages/ai-workspace-example.test.ts` pins exactly
+> where it falls short.
 
 ## What it makes
 
@@ -92,22 +93,21 @@ service under the id it already has, copying its shared fields.
 ## What stops it
 
 These are gaps in Symphony, found while writing this package. Each is pinned by
-`tests/packages/ai-workspace-example.test.ts`.
+`tests/packages/ai-workspace-example.test.ts`. The concept validates (every member document declares `$id: UUID!`,
+as the routers type ids, and the concept's own id is `UUID!` to match), so the package installs, but its graph can't
+serve the concept yet.
 
-1. **`$id` must be `ID!` or `String!`.** The routers type every id as their `UUID` scalar, and GraphQL won't pass an
-   `ID!` variable where a `UUID` goes. So every member document declares `$id: UUID!`, and validation refuses all
-   twelve. The concept can't be saved, so the plan refuses the install.
-2. **A member's fetch must look the entity up by `$id` alone.** The gateway merges a member's `Workspace` with the
+1. **A member's fetch must look the entity up by `$id` alone.** The gateway merges a member's `Workspace` with the
    concept's through a root field that takes the id as its argument (`workspace(id: $id)`). The routers look one
    up through a filter, `workspace(where: { id: { eq: $id } })`, so no member can be merged: wiring is refused for
    all three.
-3. **The concept's mutations share the routers' names.** The concept serves `createWorkspace`, `updateWorkspace`
+2. **The concept's mutations share the routers' names.** The concept serves `createWorkspace`, `updateWorkspace`
    and `deleteWorkspace`, and so does every router, with other arguments and results. Wiring renames a member's
    lookup query out of the way, but never its mutations, so the graph can't compose.
-4. **The three routers don't compose as one graph.** Their generated schemas share names that mean different things
+3. **The three routers don't compose as one graph.** Their generated schemas share names that mean different things
    (`Provider`, `deleteProvider`, `saveWorkspace`, and more). The unified API prefixes a clash between graphs, but
    inside a graph a clash needs a wiring override, and a package can't carry one.
-5. **A concept has no list query.** It serves one entity by id, so the module lists the ids each service has (from
+4. **A concept has no list query.** It serves one entity by id, so the module lists the ids each service has (from
    its slot) and reads each through the concept for its fields and presence.
 
 The module itself compiles: its documents for each service against that service's schema, and its graph documents

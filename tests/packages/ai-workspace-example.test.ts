@@ -1,11 +1,11 @@
 // The ai-workspace example package planned against agent-router, llm-router and mcp-router as their committed
-// schemas describe them (tests/fixtures/ai-router). The slots bind and their requirements hold, and the module's
-// documents for each service compile. The Workspace concept does not validate yet, so the package cannot install:
-// these tests pin where the concept engine and the graphs fall short of the three routers, and are the ones to
-// change once they don't.
+// schemas describe them (tests/fixtures/ai-router). The slots bind and their requirements hold, the module's
+// documents for each service compile, and the Workspace concept validates, so the package installs. Its graph can't
+// serve the concept yet: these tests pin where the wiring and the graphs fall short of the three routers, and are
+// the ones to change once they don't.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { buildSchema } from 'graphql';
+import { buildSchema, type GraphQLSchema } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { conceptSchema } from '../../server/concepts/concept.ts';
@@ -13,6 +13,7 @@ import { generateConceptSdl } from '../../server/concepts/generate.ts';
 import type { PackageService } from '../../server/core/services.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { composeSupergraph, SupergraphCompositionError } from '../../server/gateway/compose.ts';
+import { deriveWiring } from '../../server/gateway/wiring.ts';
 import { loadAllowedImports } from '../../server/modules/allowlist.ts';
 import { compileModule } from '../../server/modules/compile.ts';
 import { createPackageFetcher } from '../../server/packages/fetch.ts';
@@ -134,18 +135,54 @@ describe('planning the ai-workspace example', () => {
     expect(result.errors).toEqual([]);
   });
 
-  // Gap: the routers take a workspace's id as their UUID scalar, and a member document must declare $id ID! or
-  // String! (server/concepts/validate.ts), which GraphQL won't pass where a UUID goes.
-  it('refuses the concept: every document declares $id as the routers type it, UUID!', () => {
+  it('validates the concept: every document declares $id as the routers type it, UUID!', () => {
     const [concept] = plan.concepts;
-    const messages = new Set(concept?.problems.map((problem) => problem.message));
-    expect(concept?.problems).toHaveLength(ROUTERS.length * 4);
-    expect([...messages].every((message) => message.startsWith('$id is declared ID! or String!'))).toBe(true);
-    expect(plan.problems).toEqual([expect.stringMatching(/^Concept "workspace":/)]);
+    expect(concept?.problems).toEqual([]);
+    expect(plan.problems).toEqual([]);
   });
 
-  it('so it does not install', async () => {
-    await expect(packages.install({ source: SOURCE })).rejects.toThrow(/Concept "workspace"/);
+  it('installs, though its graph cannot serve the concept yet (the gaps below)', async () => {
+    const installed = await packages.install({ source: SOURCE });
+    expect(installed.package.name).toBe('ai-workspace');
+  });
+});
+
+/**
+ * Reads the three routers' schemas.
+ *
+ * @returns Each router's schema, by name.
+ */
+function routerSchemas(): Map<string, GraphQLSchema> {
+  return new Map(ROUTERS.map((router) => [router.name, buildSchema(sdls.get(router.name) ?? '')]));
+}
+
+// Gap: the gateway merges a member's Workspace with the concept's through a root field that takes the id alone
+// (`workspace(id: $id)`). The routers look one up through a filter, `workspace(where: { id: { eq: $id } })`.
+describe("the Workspace concept's wiring", () => {
+  it('is refused for every member, whose lookup takes a filter rather than the id', () => {
+    const definition = conceptSchema.parse(plan.concepts[0]?.definition);
+    const { problems } = deriveWiring([definition], routerSchemas());
+    expect(problems.map((problem) => [problem.upstream, problem.message])).toEqual(
+      ROUTERS.map((router) => [
+        router.name,
+        'The argument "where" of workspace is not bound to $id; a lookup by id may take only that.',
+      ]),
+    );
+  });
+});
+
+// Gap: the concept serves createWorkspace, updateWorkspace and deleteWorkspace, as every router does, with other
+// arguments and results. Wiring renames a member's lookup out of the way, but never its mutations.
+describe("the Workspace concept's API", () => {
+  it("shares three mutation names with each router's", () => {
+    const schemas = routerSchemas();
+    const conceptApi = buildSchema(generateConceptSdl([conceptSchema.parse(plan.concepts[0]?.definition)], schemas));
+    const conceptMutations = Object.keys(conceptApi.getMutationType()?.getFields() ?? {});
+    const shared = ROUTERS.map((router) => {
+      const routerMutations = schemas.get(router.name)?.getMutationType()?.getFields() ?? {};
+      return conceptMutations.filter((name) => name in routerMutations);
+    });
+    expect(shared).toEqual(ROUTERS.map(() => ['createWorkspace', 'updateWorkspace', 'deleteWorkspace']));
   });
 });
 

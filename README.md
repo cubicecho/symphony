@@ -47,8 +47,9 @@ Then ask for a module, for example "a module showing recent orders as a table".
 You then place the module on a page.
 
 **Concept proposals.** A proposal is for one graph, which all its members are in. `propose_concepts` drafts concepts from the upstreams' cached schemas: object types in two
-or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by
-id. Fields every member has with one scalar type are shared, the rest owned; `createX` / `updateX` / `deleteX`
+or more upstreams whose names match once a prefix or suffix is removed, each with `id: UUID!` (the scalar cubicecho APIs
+type ids with) or `id: ID!`, and a Query lookup by id; the drafted documents declare `$id` as the member's argument
+takes it. Fields every member has with one scalar type are shared, the rest owned; `createX` / `updateX` / `deleteX`
 become member documents when their arguments map by name. Each draft comes with reasons, a confidence per
 decision, and the concept validator's problems. `submit_concept` stores a definition as a pending proposal (resubmit
 with the returned id until it passes), and a person accepts or rejects it over the admin API

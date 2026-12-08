@@ -24,12 +24,12 @@ const STARTER_DEFINITION = {
     {
       upstream: 'first-upstream',
       documents: {
-        fetch: 'query Fetch($id: ID!) { thing(id: $id) { id title notes } }',
+        fetch: 'query Fetch($id: UUID!) { thing(id: $id) { id title notes } }',
         create:
-          'mutation Create($id: ID!, $title: String!, $notes: String) { createThing(id: $id, title: $title, notes: $notes) { id } }',
+          'mutation Create($id: UUID!, $title: String!, $notes: String) { createThing(id: $id, title: $title, notes: $notes) { id } }',
         update:
-          'mutation Update($id: ID!, $title: String, $notes: String) { updateThing(id: $id, title: $title, notes: $notes) { id } }',
-        delete: 'mutation Delete($id: ID!) { deleteThing(id: $id) }',
+          'mutation Update($id: UUID!, $title: String, $notes: String) { updateThing(id: $id, title: $title, notes: $notes) { id } }',
+        delete: 'mutation Delete($id: UUID!) { deleteThing(id: $id) }',
       },
     },
   ],

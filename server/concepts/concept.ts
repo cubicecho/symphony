@@ -28,6 +28,15 @@ export const CONCEPT_OPERATIONS: readonly ConceptOperation[] = Object.values(Con
 /** The field of the generated concept type, and the argument, that hold the entity's Symphony UUID. */
 export const ID_FIELD = 'id';
 
+/**
+ * drizzle-graphql's scalar for a UUID column, which cubicecho APIs type every id with. A concept whose members'
+ * ids are UUIDs types its own id with a scalar of the same name, so the two compose as one.
+ */
+export const UUID_SCALAR = 'UUID';
+
+/** The scalars a concept id may be typed with: the UUID scalar, or the built-in ID and String a UUID also travels as. */
+export const ID_SCALARS: ReadonlySet<string> = new Set([UUID_SCALAR, 'ID', 'String']);
+
 /** The variable every member document binds the entity's id to, as `$id`. */
 export const ID_VARIABLE = 'id';
 
@@ -46,6 +55,7 @@ const RESERVED_CONCEPT_NAMES = new Set([
   'PresenceStatus',
   'FieldDrift',
   'AppWriteResult',
+  UUID_SCALAR,
   'ID',
   'String',
   'Int',

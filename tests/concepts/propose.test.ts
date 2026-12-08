@@ -84,7 +84,7 @@ describe('proposeConcepts', () => {
             upstream: 'warehouse',
             type: 'AcmeGizmo',
             reason: expect.stringMatching(
-              /needs `id: ID!` and a lookup by id \(AcmeGizmo has no `id: ID!`; no Query field/,
+              /needs `id: UUID!` or `id: ID!`, and a lookup by id \(AcmeGizmo has no `id: UUID!` or `id: ID!`; no Query field/,
             ),
           },
           { upstream: 'storefront', type: 'Gizmo', reason: 'Ready, but no other member is.' },
@@ -143,6 +143,25 @@ describe('proposeConcepts', () => {
     const clashes = draft?.reasons.filter((reason) => /would clash/.test(reason.reason)) ?? [];
     expect(clashes.map((reason) => reason.about)).toEqual(['member one', 'member two']);
     expect(clashes[0]?.reason).toMatch(/one has its own deleteBox/);
+  });
+
+  it('declares $id: UUID! where the members type ids with the UUID scalar, as cubicecho APIs do', () => {
+    const sdl = (prefix: string) =>
+      `scalar UUID type ${prefix}Box { id: UUID! size: Int } type Query { ${prefix.toLowerCase()}Box(id: UUID!): ${prefix}Box } type Mutation { create${prefix}Box(id: UUID!, size: Int): ${prefix}Box delete${prefix}Box(id: UUID!): Boolean! }`;
+    const schemas = new Map([
+      ['one', buildSchema(sdl('Acme'))],
+      ['two', buildSchema(sdl('Mega'))],
+    ]);
+    const box = draftNamed(proposeConcepts(schemas).drafts, 'Box');
+    const [one] = box.definition.members;
+    expect(one?.documents).toMatchObject({
+      fetch: 'query ($id: UUID!) { acmeBox(id: $id) { id size } }',
+      delete: 'mutation ($id: UUID!) { deleteAcmeBox(id: $id) }',
+    });
+    expect(one?.documents.create).toMatch(/^mutation \(\$id: UUID!/);
+    expect(box.reasons).toContainEqual(
+      expect.objectContaining({ reason: 'acmeBox(id: UUID!) returns AcmeBox, so it is the fetch.' }),
+    );
   });
 
   it('proposes nothing from one upstream alone', () => {

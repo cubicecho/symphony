@@ -3,7 +3,7 @@
 // reads the merged entity and writes it everywhere.
 import { conceptSchema } from '../../server/concepts/concept.ts';
 import { createConceptSubgraph } from '../../server/concepts/subgraph.ts';
-import { composeSupergraph } from '../../server/gateway/compose.ts';
+import { composeSupergraph, type Supergraph } from '../../server/gateway/compose.ts';
 import { createUnifiedGateway, type UnifiedGateway } from '../../server/gateway/gateway.ts';
 import type { Source } from '../../server/gateway/sources.ts';
 import {
@@ -40,6 +40,7 @@ const READ = /* GraphQL */ `
 
 let upstreams: ConceptUpstreams;
 let gateway: UnifiedGateway;
+let supergraph: Supergraph;
 
 /**
  * Describes the fixture upstreams and the generated concept subgraph as gateway sources, wired from the concept.
@@ -83,12 +84,17 @@ function sources(): Source[] {
 
 beforeAll(async () => {
   upstreams = createConceptUpstreams();
-  const supergraph = await composeSupergraph(sources(), { fetch: upstreams.fetch });
+  supergraph = await composeSupergraph(sources(), { fetch: upstreams.fetch });
   gateway = createUnifiedGateway({ supergraph, fetch: upstreams.fetch });
 });
 afterAll(() => gateway.dispose());
 
 describe('a generated concept subgraph behind the unified gateway', () => {
+  it('serves members that type ids as ID without a UUID scalar anywhere', () => {
+    expect(supergraph.sdl).toMatch(/id: ID!/);
+    expect(supergraph.sdl).not.toMatch(/scalar UUID/);
+  });
+
   it('creates the entity in every upstream through one mutation', async () => {
     const body = await postGraphQL(gateway.runtime, CREATE, {
       id: CORE_ID,

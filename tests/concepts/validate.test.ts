@@ -1,7 +1,8 @@
+import { extendSchema, type GraphQLSchema, parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { type Concept, conceptSchema } from '../../server/concepts/concept.ts';
 import { validateConcept, validateConcepts } from '../../server/concepts/validate.ts';
-import { CONCEPT_SCHEMAS, teamConcept } from '../fixtures/concept-upstreams.ts';
+import { CONCEPT_SCHEMAS, conceptSchemas, teamConcept } from '../fixtures/concept-upstreams.ts';
 
 /**
  * Replaces one member document of the Team concept.
@@ -19,6 +20,16 @@ function withDocument(upstream: string, operation: 'fetch' | 'create' | 'update'
       member.upstream === upstream ? { ...member, documents: { ...member.documents, [operation]: text } } : member,
     ),
   };
+}
+
+/**
+ * Gives a schema the built-in ID scalar, which a schema that uses it nowhere leaves out.
+ *
+ * @param schema - A schema typing its ids as UUID.
+ * @returns The schema, with ID.
+ */
+function extendWithId(schema: GraphQLSchema): GraphQLSchema {
+  return extendSchema(schema, parse('extend type Query { anyId: ID }'));
 }
 
 describe('conceptSchema', () => {
@@ -149,14 +160,14 @@ describe('validateConcept', () => {
     const withoutId = directory.replace('$id: ID!', '$ref: ID').replaceAll('id: $id', 'id: $ref');
     const problems = validateConcept(withDocument('directory', operation, withoutId), CONCEPT_SCHEMAS);
     expect(problems.map((problem) => problem.message)).toContain(
-      `A ${operation} document binds the entity's Symphony UUID as $id, declared ID! or String!.`,
+      `A ${operation} document binds the entity's Symphony UUID as $id, declared UUID!, ID! or String!.`,
     );
   });
 
-  it('wants $id declared ID! or String!', () => {
+  it('wants $id declared UUID!, ID! or String!', () => {
     const concept = withDocument('directory', 'delete', 'mutation ($id: ID) { removeTeam(id: $id) }');
     expect(validateConcept(concept, CONCEPT_SCHEMAS).map((problem) => problem.message)).toContain(
-      "$id is declared ID! or String!, since every delete needs the entity's UUID; this one is ID.",
+      "$id is declared UUID!, ID! or String!, whichever the argument it goes into takes, since every delete needs the entity's UUID; this one is ID.",
     );
   });
 
@@ -180,13 +191,36 @@ describe('validateConcept', () => {
     ]);
   });
 
-  it('takes an id the fetch selects under an alias', () => {
+  it('takes an id the fetch selects under an alias, typed as the field it aliases', () => {
     const aliased = withDocument(
       'billing',
       'fetch',
       'query ($id: ID!) { account(id: $id) { id: handle slug: handle name: displayName } }',
     );
-    expect(validateConcept(aliased, CONCEPT_SCHEMAS)).toEqual([]);
+    expect(validateConcept(aliased, CONCEPT_SCHEMAS).map((problem) => problem.message)).toEqual([
+      "The fetch selects an id typed String, but directory's is ID. The gateway merges the members on the id, so every member types it the same.",
+    ]);
+  });
+
+  it('wants the id typed UUID, ID or String', () => {
+    const concept = withDocument(
+      'billing',
+      'fetch',
+      'query ($id: ID!) { account(id: $id) { id: seats slug: handle name: displayName } }',
+    );
+    expect(validateConcept(concept, CONCEPT_SCHEMAS).map((problem) => problem.message)).toContain(
+      'The fetch selects an id typed Int; a concept id is a UUID, typed UUID, ID or String.',
+    );
+  });
+
+  it('takes members that type ids with the UUID scalar and declare $id: UUID!', () => {
+    expect(validateConcept(teamConcept('Team', 'UUID'), conceptSchemas('UUID'))).toEqual([]);
+  });
+
+  it("refuses $id: ID! where the member's argument takes a UUID", () => {
+    const schemas = new Map([...conceptSchemas('UUID')].map(([name, schema]) => [name, extendWithId(schema)]));
+    const messages = validateConcept(teamConcept(), schemas).map((problem) => problem.message);
+    expect(messages).toContain('Variable "$id" of type "ID!" used in position expecting type "UUID!".');
   });
 
   it('wants a shared field to have one built-in scalar type everywhere', () => {

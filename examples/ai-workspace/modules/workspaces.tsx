@@ -41,7 +41,7 @@ const MCP_IDS = gql.from('mcp')`
 `;
 
 const WORKSPACE = gql`
-  query Workspace($id: ID!) {
+  query Workspace($id: UUID!) {
     workspace(id: $id) {
       id
       name
@@ -79,7 +79,7 @@ const CREATE = gql`
 
 const UPDATE = gql`
   mutation UpdateWorkspace(
-    $id: ID!
+    $id: UUID!
     $shared: WorkspaceSharedPatch
     $agents: WorkspaceAgentsOwnPatch
     $llm: WorkspaceLlmOwnPatch
@@ -98,7 +98,7 @@ const UPDATE = gql`
 `;
 
 const ATTACH = gql`
-  mutation AttachWorkspace($id: ID!, $app: WorkspaceApp!, $own: JSON) {
+  mutation AttachWorkspace($id: UUID!, $app: WorkspaceApp!, $own: JSON) {
     attachWorkspace(id: $id, app: $app, own: $own) {
       id
       partial
@@ -112,7 +112,7 @@ const ATTACH = gql`
 `;
 
 const DELETE = gql`
-  mutation DeleteWorkspace($id: ID!) {
+  mutation DeleteWorkspace($id: UUID!) {
     deleteWorkspace(id: $id) {
       id
       partial

@@ -1,8 +1,10 @@
 // Checks a concept's member documents against each member's schema, and that their variables can be bound.
 //
 // Variable binding, the rule the engine and the generator share:
-// - `$id` binds the entity's Symphony UUID. Every document binds it, declared `ID!` or `String!`, and the
-//   upstream stores it as its own id. The fetch selects it back as `id`, aliased if need be (`id: uuid`).
+// - `$id` binds the entity's Symphony UUID. Every document binds it, declared `UUID!` (the scalar cubicecho APIs
+//   type ids with), or `ID!` or `String!` for an upstream without one: whichever the argument it goes into takes.
+//   The upstream stores it as its own id. The fetch selects it back as `id`, aliased if need be (`id: uuid`), and
+//   that field has one type in every member, which the generated concept id takes (`UUID` for cubicecho members).
 // - A variable named after a shared field (`$name`) binds that field's value.
 // - A variable named after an owned field binds it from the owner's own input, and only in the owner's documents.
 // - Any other variable binds nothing: it is left out of the request, so it must be nullable or have a default.
@@ -17,6 +19,8 @@ import {
   type GraphQLSchema,
   getLocation,
   getNamedType,
+  isInterfaceType,
+  isObjectType,
   Kind,
   type Location,
   type OperationDefinitionNode,
@@ -37,8 +41,10 @@ import {
   ConceptOperation,
   FieldMode,
   ID_FIELD,
+  ID_SCALARS,
   ID_VARIABLE,
   memberApp,
+  UUID_SCALAR,
 } from './concept.ts';
 
 /** One problem with a concept, placed in the member document it is about when it has a place. */
@@ -75,8 +81,19 @@ const WRITES_SHARED = new Set<ConceptOperation>([ConceptOperation.Create, Concep
 /** Names of the scalars every GraphQL schema has. Shared fields use only these, so members agree. */
 const BUILT_IN_SCALARS = new Set(specifiedScalarTypes.map((scalar) => scalar.name));
 
-/** The types `$id` may be declared with: a UUID travels as an ID or a String, and every document needs it. */
-const ID_VARIABLE_TYPES = new Set(['ID!', 'String!']);
+/** How problems name the declarations `$id` may have. */
+const ID_VARIABLE_TYPES_TEXT = `${UUID_SCALAR}!, ID! or String!`;
+
+/**
+ * Tells whether `$id` is declared with a type it may have: non-null, since every document needs it. Validating the
+ * document against the member's schema checks that the argument it goes into takes it.
+ *
+ * @param type - The variable's declared type.
+ * @returns True for `UUID!`, `ID!` and `String!`.
+ */
+function isIdVariableType(type: TypeNode): boolean {
+  return type.kind === Kind.NON_NULL_TYPE && type.type.kind === Kind.NAMED_TYPE && ID_SCALARS.has(type.type.name.value);
+}
 
 /** A problem before the concept and member are filled in. */
 type DocumentProblem = Pick<ConceptProblem, 'message' | 'line' | 'column'>;
@@ -207,10 +224,9 @@ function bindingProblems(
     const field = boundField(concept, name);
     const place = placeOf(definition.loc);
     if (name === ID_VARIABLE) {
-      const typeText = print(definition.type);
-      const hasIdType = ID_VARIABLE_TYPES.has(typeText);
+      const hasIdType = isIdVariableType(definition.type);
       if (hasIdType === false) {
-        const message = `$${ID_VARIABLE} is declared ID! or String!, since every ${operation} needs the entity's UUID; this one is ${typeText}.`;
+        const message = `$${ID_VARIABLE} is declared ${ID_VARIABLE_TYPES_TEXT}, whichever the argument it goes into takes, since every ${operation} needs the entity's UUID; this one is ${print(definition.type)}.`;
         problems.push({ message, ...place });
       }
       bound.add(ID_FIELD);
@@ -231,7 +247,7 @@ function bindingProblems(
   const operationPlace = placeOf(parsed.operation.loc);
   if (bound.has(ID_FIELD) === false) {
     problems.push({
-      message: `A ${operation} document binds the entity's Symphony UUID as $${ID_VARIABLE}, declared ID! or String!.`,
+      message: `A ${operation} document binds the entity's Symphony UUID as $${ID_VARIABLE}, declared ${ID_VARIABLE_TYPES_TEXT}.`,
       ...operationPlace,
     });
   }
@@ -280,6 +296,78 @@ function fetchSelectionProblems(concept: Concept, parsed: MemberDocument): Docum
     })),
   );
   return problems;
+}
+
+/**
+ * Finds the type of the field a member's fetch selects as the entity's id.
+ *
+ * @param schema - The member's schema.
+ * @param parsed - Its fetch document.
+ * @returns The field's named type (`UUID`, `ID`), or undefined when the fetch does not fit the schema.
+ */
+export function fetchedIdType(schema: GraphQLSchema, parsed: MemberDocument): string | undefined {
+  const root = schema.getQueryType()?.getFields()[parsed.rootField.name.value];
+  const entity = root === undefined ? undefined : getNamedType(root.type);
+  const idSelection = parsed.rootField.selectionSet?.selections.find(
+    (selection): selection is FieldNode =>
+      selection.kind === Kind.FIELD && (selection.alias?.value ?? selection.name.value) === ID_FIELD,
+  );
+  const isEntity = isObjectType(entity) || isInterfaceType(entity);
+  if (isEntity === false || idSelection === undefined) {
+    return undefined;
+  }
+  const idField = entity.getFields()[idSelection.name.value];
+  return idField === undefined ? undefined : getNamedType(idField.type).name;
+}
+
+/** The type of one member's entity id, kept to compare across members. */
+interface IdBinding {
+  member: string;
+  typeName: string;
+}
+
+/**
+ * Checks that every member types the entity's id with one scalar a concept id may have, the same in each: the
+ * gateway merges the members' entities on it, and the concept's own id takes that type.
+ *
+ * @param concept - The concept.
+ * @param ids - Each member's id type, in member order, for the members whose fetch fits their schema.
+ * @returns The problems, as full ConceptProblems.
+ */
+function idTypeProblems(concept: Concept, ids: readonly IdBinding[]): ConceptProblem[] {
+  const [first] = ids;
+  return ids.flatMap(({ member, typeName }) => {
+    const site = { concept: concept.name, member, operation: ConceptOperation.Fetch, line: null, column: null };
+    if (ID_SCALARS.has(typeName) === false) {
+      const message = `The fetch selects an id typed ${typeName}; a concept id is a UUID, typed ${UUID_SCALAR}, ID or String.`;
+      return [{ ...site, message }];
+    }
+    if (first !== undefined && first.typeName !== typeName) {
+      const message = `The fetch selects an id typed ${typeName}, but ${first.member}'s is ${first.typeName}. The gateway merges the members on the id, so every member types it the same.`;
+      return [{ ...site, message }];
+    }
+    return [];
+  });
+}
+
+/**
+ * Finds the type a concept's own id takes: its members' id type, which validation has checked they share.
+ *
+ * @param concept - A validated concept.
+ * @param schemas - Each upstream's schema.
+ * @returns The id's scalar: `UUID`, `ID` or `String`.
+ * @throws When no member's fetch fits its schema, which means the concept skipped validation.
+ */
+export function conceptIdType(concept: Concept, schemas: ReadonlyMap<string, GraphQLSchema>): string {
+  for (const member of concept.members) {
+    const schema = schemas.get(member.upstream);
+    const { parsed } = readMemberDocument(member.documents.fetch, ConceptOperation.Fetch);
+    const typeName = schema === undefined || parsed === null ? undefined : fetchedIdType(schema, parsed);
+    if (typeName !== undefined) {
+      return typeName;
+    }
+  }
+  throw new Error(`No member of ${concept.name} fetches its id. Run validateConcepts first.`);
 }
 
 /** A variable that binds a shared field, kept to compare its type across members. */
@@ -366,6 +454,7 @@ function sharedBindingsOf(concept: Concept, site: ProblemSite, parsed: MemberDoc
 export function validateConcept(concept: Concept, schemas: ReadonlyMap<string, GraphQLSchema>): ConceptProblem[] {
   const problems: ConceptProblem[] = [];
   const sharedBindings: SharedBinding[] = [];
+  const ids: IdBinding[] = [];
   for (const member of concept.members) {
     const schema = schemas.get(member.upstream);
     if (schema === undefined) {
@@ -394,9 +483,14 @@ export function validateConcept(concept: Concept, schemas: ReadonlyMap<string, G
         ...[...schemaErrors, ...selectionErrors, ...bindingErrors].map((problem) => ({ ...site, ...problem })),
       );
       sharedBindings.push(...sharedBindingsOf(concept, site, parsed));
+      const idType = operation === ConceptOperation.Fetch ? fetchedIdType(schema, parsed) : undefined;
+      if (idType !== undefined) {
+        ids.push({ member: member.upstream, typeName: idType });
+      }
     }
   }
   problems.push(...sharedTypeProblems(concept, sharedBindings, schemas));
+  problems.push(...idTypeProblems(concept, ids));
   return problems;
 }
 

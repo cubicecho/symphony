@@ -45,7 +45,7 @@ export function registerProposalTools(server: McpServer, services: Services): vo
     {
       title: 'Propose concepts',
       description:
-        "Drafts concepts from the upstreams' cached schemas: object types in two or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by id. Each draft has its definition (a member document that could not be written with confidence is left out), plain-language `reasons` with a confidence, and the concept validator's `problems`. `notReady` lists candidates that lack an id or a lookup. Nothing is stored: refine a draft and `submit_concept` it. A concept's members must all be in one graph (`list_graphs`).",
+        "Drafts concepts from the upstreams' cached schemas: object types in two or more upstreams whose names match once a prefix or suffix is removed, each with `id: UUID!` (the scalar cubicecho APIs type ids with) or `id: ID!`, and a Query lookup by id; documents declare `$id` as the member's argument takes it. Each draft has its definition (a member document that could not be written with confidence is left out), plain-language `reasons` with a confidence, and the concept validator's `problems`. `notReady` lists candidates that lack an id or a lookup. Nothing is stored: refine a draft and `submit_concept` it. A concept's members must all be in one graph (`list_graphs`).",
       inputSchema: z.object({
         upstreams: z
           .array(z.string().min(1))

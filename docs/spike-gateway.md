@@ -196,6 +196,13 @@ which composes the graphs' _served_ schemas and the upstreams in no graph. `asse
 A concept (`server/concepts/`) is one entity stored in several upstreams, its members. The concept subgraph serves
 `<name>(id:)` and four mutations per concept, and the gateway merges it with the members on `id`.
 
+- **The id's type.** Composition wants a merged field typed the same in every source, so the concept's `id` takes
+  the type its members give the field their fetch selects as `id`, and validation refuses members that differ. For
+  cubicecho members that is drizzle-graphql's `UUID` scalar: the concept subgraph then declares `scalar UUID` too,
+  and composition merges the declarations into one (`tests/gateway/concepts-uuid.test.ts`). Members typing ids as
+  `ID` give `id: ID!`, and no `UUID` scalar appears. Every member document declares `$id` as `UUID!`, `ID!` or
+  `String!`, whichever its argument takes.
+
 - **Where a create lands.** `create<Name>(in:, except:)`: `in` names the apps exactly. Left out, the entity is
   created in every member whose `createByDefault` is true (the default), minus those in `except`. A concept whose
   members all keep the default lives across all its apps. Giving both arguments, or ending up with no app, is
