@@ -148,7 +148,7 @@ export function createPackageService(deps: PackageServiceDeps): PackageService {
     for (const event of applied.graphEvents) {
       await deps.graphEvents?.emit(event);
     }
-    for (const change of applied.conceptChanges) {
+    for (const change of applied.sourcesChanges) {
       await deps.changes?.emit(change);
     }
   };

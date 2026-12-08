@@ -36,12 +36,15 @@ const ITEMS_SDL = /* GraphQL */ `
   type Item { id: ID! name: String! tags: [Tag!]! }
   type Tag { id: ID! label: String! }
   type Thing { id: ID! }
+  input IdFilter { eq: ID ne: ID }
+  input ItemFilters { id: IdFilter name: String }
   type Query {
     item(id: ID!, locale: String): Item
     first: Item
     pair(a: ID!, b: ID!): Item
     itemList(id: ID!): [Item!]!
     itemName(id: ID!): String
+    itemWhere(where: ItemFilters): Item
   }
 `;
 
@@ -202,6 +205,16 @@ describe('deriveWiring', () => {
     ['an argument not bound to $id', 'query ($id: ID!) { item(id: $id, locale: "en") { id } }', '"locale"'],
     ['no $id binding', 'query { first { id } }', 'no argument bound to $id'],
     ['$id bound twice', 'query ($id: ID!) { pair(a: $id, b: $id) { id } }', 'more than one argument'],
+    [
+      'a filter beside $id',
+      'query ($id: ID!) { itemWhere(where: { id: { eq: $id }, name: "a" }) { id } }',
+      '"where" of itemWhere is not bound to $id alone',
+    ],
+    [
+      'a filter on another variable',
+      'query ($other: ID!) { itemWhere(where: { id: { eq: $other } }) { id } }',
+      '"where" of itemWhere is not bound to $id alone',
+    ],
     ['no id selected', 'query ($id: ID!) { item(id: $id) { name } }', 'must select'],
     ['an alias inside a nested selection', 'query ($id: ID!) { item(id: $id) { id tags { text: label } } }', 'tags'],
     [
@@ -318,6 +331,10 @@ describe('wiringOverrideSchema', () => {
   it.each([
     ['a field rename not keyed Type.field', { upstream: 'b', renames: { fields: { plan: 'tier' } } }],
     ['a rename to a name GraphQL refuses', { upstream: 'b', renames: { types: { Account: 'not-a-name' } } }],
+    [
+      'a key argument path with an empty step',
+      { upstream: 'b', mergeKeys: [{ type: 'Team', keyField: 'id', lookupField: 'a', keyArg: 'where..eq' }] },
+    ],
     [
       'two merge keys for one type',
       {

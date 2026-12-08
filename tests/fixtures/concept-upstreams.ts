@@ -1,7 +1,7 @@
 // Two small upstreams that both hold a Team under one Symphony UUID, with differently named mutations and
 // input shapes: "directory" knows teams by slug and name, "billing" knows them as accounts with a handle and a
 // plan. Tests serve them in-process and reach them through an ExecuteUpstream, as the concept engine will
-// reach real upstreams.
+// reach real upstreams. Both type ids as the built-in ID, or, as cubicecho APIs do, as drizzle-graphql's UUID scalar.
 import { buildSchema, GraphQLError, type GraphQLSchema } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
 import type { Concept } from '../../server/concepts/concept.ts';
@@ -23,6 +23,8 @@ export const DIRECTORY_SDL = /* GraphQL */ `
 
   type Query {
     team(id: ID!): Team
+    "The first teams, in the order they were added."
+    teams(limit: Int): [Team!]!
   }
 
   type Mutation {
@@ -62,6 +64,8 @@ export const BILLING_SDL = /* GraphQL */ `
 
   type Query {
     account(id: ID!): Account
+    "Every account, unpaged."
+    accounts: [Account!]!
   }
 
   type Mutation {
@@ -117,24 +121,55 @@ export function conceptUpstreamUrl(upstream: string): string {
   return `http://${upstream}.test/graphql`;
 }
 
-/** The schemas the concept is validated against, as Symphony would cache them. */
-export const CONCEPT_SCHEMAS: ReadonlyMap<string, GraphQLSchema> = new Map([
-  ['directory', buildSchema(DIRECTORY_SDL)],
-  ['billing', buildSchema(BILLING_SDL)],
-]);
+/** The scalar the fixture upstreams type their ids with: the built-in ID, or the UUID scalar of cubicecho APIs. */
+export type FixtureIdType = 'ID' | 'UUID';
+
+/**
+ * Retypes a fixture upstream's ids.
+ *
+ * @param sdl - DIRECTORY_SDL or BILLING_SDL.
+ * @param idType - The scalar its ids take.
+ * @returns The SDL, declaring `scalar UUID` when that is the type.
+ */
+export function withIdType(sdl: string, idType: FixtureIdType): string {
+  if (idType === 'ID') {
+    return sdl;
+  }
+  return `scalar UUID\n${sdl.replaceAll(': ID!', ': UUID!')}`;
+}
+
+/**
+ * Builds the schemas a concept is validated against, as Symphony would cache them.
+ *
+ * @param idType - The scalar the upstreams type ids with.
+ * @returns Each fixture upstream's schema, by name.
+ */
+export function conceptSchemas(idType: FixtureIdType): ReadonlyMap<string, GraphQLSchema> {
+  return new Map([
+    ['directory', buildSchema(withIdType(DIRECTORY_SDL, idType))],
+    ['billing', buildSchema(withIdType(BILLING_SDL, idType))],
+  ]);
+}
+
+/** The schemas the concept is validated against, with ids typed ID. */
+export const CONCEPT_SCHEMAS: ReadonlyMap<string, GraphQLSchema> = conceptSchemas('ID');
 
 /**
  * Serves both fixture upstreams in-process, with empty data.
  *
+ * @param [idType] - The scalar the upstreams type ids with.
  * @returns The upstreams, and an execute that reaches them by name.
  */
-export function createConceptUpstreams(): ConceptUpstreams {
+export function createConceptUpstreams(idType: FixtureIdType = 'ID'): ConceptUpstreams {
   const teams = new Map<string, DirectoryTeam>();
   const accounts = new Map<string, BillingAccount>();
   const directory = createSchema({
-    typeDefs: DIRECTORY_SDL,
+    typeDefs: withIdType(DIRECTORY_SDL, idType),
     resolvers: {
-      Query: { team: (_: unknown, args: { id: string }) => teams.get(args.id) ?? null },
+      Query: {
+        team: (_: unknown, args: { id: string }) => teams.get(args.id) ?? null,
+        teams: (_: unknown, args: { limit?: number | null }) => [...teams.values()].slice(0, args.limit ?? undefined),
+      },
       Mutation: {
         addTeam: (_: unknown, args: { input: { id: string; slug: string; name: string } }) => {
           if (teams.has(args.input.id)) {
@@ -173,9 +208,12 @@ export function createConceptUpstreams(): ConceptUpstreams {
     fetch: async () => new Response(null, { status: 404 }),
   };
   const billing = createSchema({
-    typeDefs: BILLING_SDL,
+    typeDefs: withIdType(BILLING_SDL, idType),
     resolvers: {
-      Query: { account: (_: unknown, args: { id: string }) => accounts.get(args.id) ?? null },
+      Query: {
+        account: (_: unknown, args: { id: string }) => accounts.get(args.id) ?? null,
+        accounts: () => [...accounts.values()],
+      },
       Mutation: {
         openAccount: (
           _: unknown,
@@ -244,10 +282,11 @@ export function createConceptUpstreams(): ConceptUpstreams {
  * Builds the Team concept over the two fixture upstreams, under any name.
  *
  * @param [name] - The concept's name, so tests can serve two copies side by side.
+ * @param [idType] - The scalar the upstreams type ids with, which every document declares `$id` as.
  * @returns A concept row, before parsing.
  */
-export function teamConcept(name = 'Team'): Concept {
-  return {
+export function teamConcept(name = 'Team', idType: FixtureIdType = 'ID'): Concept {
+  const concept: Concept = {
     name,
     fields: [
       { name: 'slug', mode: 'shared' },
@@ -268,6 +307,7 @@ export function teamConcept(name = 'Team'): Concept {
           update:
             'mutation ($id: ID!, $slug: String, $name: String) { renameTeam(id: $id, slug: $slug, name: $name) { id } }',
           delete: 'mutation ($id: ID!) { removeTeam(id: $id) }',
+          list: 'query ($limit: Int) { teams(limit: $limit) { id } }',
         },
       },
       {
@@ -285,8 +325,25 @@ export function teamConcept(name = 'Team'): Concept {
             '}',
           ].join('\n'),
           delete: 'mutation ($id: ID!) { closeAccount(id: $id) { id } }',
+          list: 'query { accounts { id } }',
         },
       },
     ],
+  };
+  if (idType === 'ID') {
+    return concept;
+  }
+  const retype = (text: string) => text.replaceAll('$id: ID!', `$id: ${idType}!`);
+  return {
+    ...concept,
+    members: concept.members.map((member) => ({
+      ...member,
+      documents: {
+        fetch: retype(member.documents.fetch),
+        create: retype(member.documents.create),
+        update: retype(member.documents.update),
+        delete: retype(member.documents.delete),
+      },
+    })),
   };
 }

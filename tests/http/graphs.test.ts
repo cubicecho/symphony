@@ -193,18 +193,18 @@ describe('graphs', () => {
   it('send a write through the unified API to the graph it names, and to no other', async () => {
     const created = await post(
       '/unified/graphql',
-      'mutation { homeCreateNote(shared: { title: "Groceries" }) { id partial results { app ok } } }',
+      'mutation { homeNoteCreate(shared: { title: "Groceries" }) { id partial results { app ok } } }',
     );
-    expect(created.body.data.homeCreateNote).toMatchObject({
+    expect(created.body.data.homeNoteCreate).toMatchObject({
       partial: false,
       results: [{ app: 'home memos', ok: true }],
     });
-    const { id } = created.body.data.homeCreateNote;
+    const { id } = created.body.data.homeNoteCreate;
     expect(home.memos.has(id)).toBe(true);
     expect(work.memos.has(id)).toBe(false);
-    const own = await post('/unified/graphql', 'mutation { createNote(shared: { title: "Report" }) { id } }');
-    expect(work.memos.has(own.body.data.createNote.id)).toBe(true);
-    expect(home.memos.has(own.body.data.createNote.id)).toBe(false);
+    const own = await post('/unified/graphql', 'mutation { noteCreate(shared: { title: "Report" }) { id } }');
+    expect(work.memos.has(own.body.data.noteCreate.id)).toBe(true);
+    expect(home.memos.has(own.body.data.noteCreate.id)).toBe(false);
   });
 
   it('merge an entity across graphs only where a wiring override says so', async () => {

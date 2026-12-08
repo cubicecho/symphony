@@ -3,7 +3,7 @@
 // reads the merged entity and writes it everywhere.
 import { conceptSchema } from '../../server/concepts/concept.ts';
 import { createConceptSubgraph } from '../../server/concepts/subgraph.ts';
-import { composeSupergraph } from '../../server/gateway/compose.ts';
+import { composeSupergraph, type Supergraph } from '../../server/gateway/compose.ts';
 import { createUnifiedGateway, type UnifiedGateway } from '../../server/gateway/gateway.ts';
 import type { Source } from '../../server/gateway/sources.ts';
 import {
@@ -28,7 +28,7 @@ const CORE_ID = '6f1c4a52-3b8e-4d7a-9c21-5e0f8b3d2a14';
 
 const CREATE = /* GraphQL */ `
   mutation ($id: ID, $shared: TeamShared!, $billing: TeamBillingOwn, $in: [TeamApp!]!) {
-    createTeam(id: $id, shared: $shared, billing: $billing, in: $in) { id partial results { app ok } }
+    teamCreate(id: $id, shared: $shared, billing: $billing, in: $in) { id partial results { app ok } }
   }
 `;
 
@@ -40,6 +40,7 @@ const READ = /* GraphQL */ `
 
 let upstreams: ConceptUpstreams;
 let gateway: UnifiedGateway;
+let supergraph: Supergraph;
 
 /**
  * Describes the fixture upstreams and the generated concept subgraph as gateway sources, wired from the concept.
@@ -83,12 +84,17 @@ function sources(): Source[] {
 
 beforeAll(async () => {
   upstreams = createConceptUpstreams();
-  const supergraph = await composeSupergraph(sources(), { fetch: upstreams.fetch });
+  supergraph = await composeSupergraph(sources(), { fetch: upstreams.fetch });
   gateway = createUnifiedGateway({ supergraph, fetch: upstreams.fetch });
 });
 afterAll(() => gateway.dispose());
 
 describe('a generated concept subgraph behind the unified gateway', () => {
+  it('serves members that type ids as ID without a UUID scalar anywhere', () => {
+    expect(supergraph.sdl).toMatch(/id: ID!/);
+    expect(supergraph.sdl).not.toMatch(/scalar UUID/);
+  });
+
   it('creates the entity in every upstream through one mutation', async () => {
     const body = await postGraphQL(gateway.runtime, CREATE, {
       id: CORE_ID,
@@ -97,7 +103,7 @@ describe('a generated concept subgraph behind the unified gateway', () => {
       in: ['DIRECTORY', 'BILLING'],
     });
     expect(body.errors).toBeUndefined();
-    expect(body.data?.createTeam).toEqual({
+    expect(body.data?.teamCreate).toEqual({
       id: CORE_ID,
       partial: false,
       results: [
@@ -142,17 +148,17 @@ describe('a generated concept subgraph behind the unified gateway', () => {
   it('repairs the drift with one update, written to every upstream', async () => {
     const update = await postGraphQL(
       gateway.runtime,
-      `mutation { updateTeam(id: "${CORE_ID}", shared: { name: "Core team" }) { partial } }`,
+      `mutation { teamUpdate(id: "${CORE_ID}", shared: { name: "Core team" }) { partial } }`,
     );
     expect(update.errors).toBeUndefined();
-    expect(update.data?.updateTeam).toEqual({ partial: false });
+    expect(update.data?.teamUpdate).toEqual({ partial: false });
     expect(upstreams.teams.get(CORE_ID)?.name).toBe('Core team');
     expect(upstreams.accounts.get(CORE_ID)?.displayName).toBe('Core team');
   });
 
   it('refuses an id that is not a UUID before reaching any upstream', async () => {
     upstreams.calls.length = 0;
-    const body = await postGraphQL(gateway.runtime, 'mutation { deleteTeam(id: "core") { partial } }');
+    const body = await postGraphQL(gateway.runtime, 'mutation { teamDelete(id: "core") { partial } }');
     expect(body.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
     expect(upstreams.calls).toEqual([]);
   });

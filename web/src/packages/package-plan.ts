@@ -14,6 +14,7 @@ const ARCHIVE_TYPE = 'application/gzip';
 const CHANGE_KINDS: readonly { kind: PackageEntityKind; label: string }[] = [
   { kind: 'GRAPH', label: 'Graphs' },
   { kind: 'CONCEPT', label: 'Concepts' },
+  { kind: 'WIRING', label: 'Wiring' },
   { kind: 'MODULE', label: 'Modules' },
   { kind: 'PAGE', label: 'Pages' },
 ];
@@ -49,7 +50,7 @@ export interface PlanRequest {
  *
  * @typeParam T - A change, with at least its kind.
  * @param changes - The plan's changes.
- * @returns One group per kind that has changes (graphs, concepts, modules, pages), each in the plan's order.
+ * @returns One group per kind that has changes (graphs, concepts, wiring, modules, pages), each in the plan's order.
  */
 export function groupChanges<T extends { kind: PackageEntityKind }>(changes: readonly T[]): ChangeGroup<T>[] {
   return CHANGE_KINDS.map(({ kind, label }) => ({

@@ -388,7 +388,7 @@ function NotReadySection({ concepts }: { concepts: readonly NotReadyConcept[] })
     <Section
       level={2}
       title="Not ready"
-      description="Types that look shared but have fewer than two members ready. A member needs an id: ID! field and a lookup by id."
+      description="Types that look shared but have fewer than two members ready. A member needs an id: UUID! or id: ID! field and a lookup by id."
       contentSlot={
         <List
           label="Not ready"

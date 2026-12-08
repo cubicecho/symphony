@@ -5,7 +5,6 @@
 
 import { errorMessage } from '@cubicecho/server-kit/graphql';
 import {
-  type ArgumentNode,
   type DocumentNode,
   type FieldNode,
   type GraphQLField,
@@ -18,6 +17,7 @@ import {
   type OperationDefinitionNode,
   parse,
   type SelectionSetNode,
+  type ValueNode,
   validate,
   visit,
 } from 'graphql';
@@ -93,6 +93,12 @@ const FIELD_COORDINATE = /^[_A-Za-z][_0-9A-Za-z]*\.[_A-Za-z][_0-9A-Za-z]*$/;
 /** The document nodes that make a fetch's selection depend on fragments, which the derivation does not follow. */
 const FRAGMENT_KINDS: readonly Kind[] = [Kind.FRAGMENT_DEFINITION, Kind.FRAGMENT_SPREAD, Kind.INLINE_FRAGMENT];
 
+/** What joins the input fields of a merge key's `keyArg` path: `where.id.eq`. */
+const KEY_ARG_SEPARATOR = '.';
+
+/** A merge key's `keyArg`: an argument name, or a dotted path into its input object. */
+const KEY_ARG_PATH = /^[_A-Za-z][_0-9A-Za-z]*(\.[_A-Za-z][_0-9A-Za-z]*)*$/;
+
 /** The prefix GraphQL reserves for introspection names, which cannot be renamed. */
 const INTROSPECTION_PREFIX = '__';
 
@@ -105,7 +111,10 @@ export const mergeKeySchema = z.object({
   type: graphqlName,
   keyField: graphqlName,
   lookupField: graphqlName,
-  keyArg: graphqlName.optional(),
+  keyArg: z
+    .string()
+    .regex(KEY_ARG_PATH, 'Name the argument, or a dotted path into its input object such as where.id.eq.')
+    .optional(),
 });
 
 /** A user's wiring override, as the service accepts it. */
@@ -271,37 +280,54 @@ function entityTypeOf(field: GraphQLField<unknown, unknown>): GraphQLObjectType 
 }
 
 /**
- * Tells whether an argument takes the `$id` variable.
+ * Finds where a value binds the `$id` variable: the value itself, or the one field at each level of an input object
+ * (`{ id: { eq: $id } }`, as drizzle-graphql's filters take it).
  *
- * @param argument - A root field argument.
- * @returns True when its value is `$id`.
+ * @param value - A root field argument's value, or a field inside it.
+ * @returns The input fields leading to `$id`, empty when the value is `$id`, or null when it does not bind `$id` alone.
  */
-function isBoundToId(argument: ArgumentNode): boolean {
-  return argument.value.kind === Kind.VARIABLE && argument.value.name.value === CONCEPT_ID_VARIABLE;
+function idPathIn(value: ValueNode): string[] | null {
+  if (value.kind === Kind.VARIABLE) {
+    return value.name.value === CONCEPT_ID_VARIABLE ? [] : null;
+  }
+  if (value.kind !== Kind.OBJECT) {
+    return null;
+  }
+  const [field, ...others] = value.fields;
+  if (field === undefined || others.length > 0) {
+    return null;
+  }
+  const path = idPathIn(field.value);
+  return path === null ? null : [field.name.value, ...path];
 }
 
 /**
  * Finds the root field argument the fetch binds `$id` to, which the merge key looks the entity up through.
  *
  * @param root - The root field selection.
- * @returns The argument's name, or why the lookup is not by `$id` alone.
+ * @returns The argument's name, or a dotted path (`where.id.eq`) when `$id` sits inside its input object, or why the
+ *   lookup is not by `$id` alone.
  */
 function idArgumentOf(root: FieldNode): string | Refusal {
   const rootName = root.name.value;
-  const unbound = (root.arguments ?? []).find((argument) => isBoundToId(argument) === false);
+  const bindings = (root.arguments ?? []).map((argument) => ({
+    name: argument.name.value,
+    path: idPathIn(argument.value),
+  }));
+  const unbound = bindings.find((binding) => binding.path === null);
   if (unbound !== undefined) {
     return new Refusal(
-      `The argument "${unbound.name.value}" of ${rootName} is not bound to $${CONCEPT_ID_VARIABLE}; a lookup by id may take only that.`,
+      `The argument "${unbound.name}" of ${rootName} is not bound to $${CONCEPT_ID_VARIABLE} alone; a lookup by id may take only that, directly or as the one field at each level of an input object, as in where: { id: { eq: $${CONCEPT_ID_VARIABLE} } }.`,
     );
   }
-  const [idArgument, ...others] = root.arguments ?? [];
-  if (idArgument === undefined) {
+  const [idBinding, ...others] = bindings;
+  if (idBinding === undefined) {
     return new Refusal(`${rootName} takes no argument bound to $${CONCEPT_ID_VARIABLE}, so it cannot look up by id.`);
   }
   if (others.length > 0) {
     return new Refusal(`${rootName} binds $${CONCEPT_ID_VARIABLE} to more than one argument.`);
   }
-  return idArgument.name.value;
+  return [idBinding.name, ...(idBinding.path ?? [])].join(KEY_ARG_SEPARATOR);
 }
 
 /**
@@ -415,6 +441,11 @@ function deriveMemberWiring(
 }
 
 /**
+ * Builds the merge key that looks a concept's entity up by id.
+ *
+ * @param type - The concept's type.
+ * @param lookupField - The root field that looks it up, after renames.
+ * @param keyArg - The argument that takes the id, or the dotted path to it inside the argument.
  * @returns The merge key, without keyArg when the argument is named like the id field.
  */
 function idMergeKey(type: string, lookupField: string, keyArg: string): MergeKey {
@@ -562,7 +593,7 @@ export function deriveWiring(concepts: readonly Concept[], schemas: ReadonlyMap<
  * @param b - Another.
  * @returns Negative, zero or positive, as `Array.prototype.sort` expects.
  */
-function compareNames(a: string, b: string): number {
+export function compareNames(a: string, b: string): number {
   if (a === b) {
     return 0;
   }

@@ -2,11 +2,14 @@
 //
 // - Object types in two or more upstreams whose names match once a prefix or suffix is removed (`AcmeWidget` and
 //   `Widget`, case-insensitive) are one candidate concept, named after what they share.
-// - A member needs `id: ID!` on its type and a Query field taking `id: ID!` that returns it: that field is its
-//   fetch. Types without both are reported as not ready.
+// - A member needs `id: UUID!` (the UUID scalar of cubicecho APIs) or `id: ID!` on its type, and a Query field
+//   taking an id of that type that returns it: that field is its fetch, and every document declares `$id` with the
+//   type the member's argument takes. Types without both are reported as not ready.
 // - A field every member has with one built-in scalar type is shared; a field only some members have is owned.
 // - `createX`, `updateX` and `deleteX` become the member's write documents when their arguments map onto the
 //   concept's fields by name; otherwise the document is left out, with why.
+// - A Query field that returns a list of the type and needs no argument is the member's list document, paged by
+//   its `limit` when it has one.
 // Every decision comes with a plain-language reason and how sure the proposer is of it. Drafts are not checked
 // here: the proposal service runs each through the concept validator.
 import {
@@ -30,7 +33,17 @@ import {
   specifiedScalarTypes,
 } from 'graphql';
 import { PROPOSAL_DEFAULTS, type ProposalSettings } from '../core/defaults.ts';
-import { type ConceptField, ConceptOperation, FieldMode, ID_FIELD, ID_VARIABLE } from './concept.ts';
+import {
+  type ConceptField,
+  ConceptOperation,
+  FieldMode,
+  ID_FIELD,
+  ID_SCALARS,
+  ID_VARIABLE,
+  LIMIT_VARIABLE,
+  UUID_SCALAR,
+} from './concept.ts';
+import { conceptNames } from './generate.ts';
 
 /** How sure the proposer is of one decision. */
 export const Confidence = {
@@ -134,20 +147,17 @@ const WRITE_VERBS: ReadonlyArray<readonly [ConceptOperation, string]> = [
   [ConceptOperation.Delete, 'delete'],
 ];
 
-/** The verbs of the mutations the concept subgraph generates for each concept (generate.ts conceptNames). */
-const GENERATED_MUTATION_VERBS = ['create', 'update', 'attach', 'delete'];
-
 /** The scalars every schema has: a shared field must be one of these in every member. */
 const BUILT_IN_SCALARS = new Set(specifiedScalarTypes.map((scalar) => scalar.name));
 
-/** The named types `$id` may be declared with, since a Symphony UUID travels as either. */
-const ID_TYPES = new Set(['ID', 'String']);
+/** The scalars a member's entity id and its lookup's `id` may have. A String id may be a slug, so it is left to a person. */
+const MEMBER_ID_SCALARS = new Set([UUID_SCALAR, 'ID']);
 
 /** The words of a PascalCase or camelCase name: `ACMEWidgetV2` is `ACME`, `Widget`, `V2`. */
 const NAME_WORD = /[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+/g;
 
 /** What the not-ready report says a member lacks. */
-const NEEDS_ID_AND_LOOKUP = `needs \`${ID_FIELD}: ID!\` and a lookup by id`;
+const NEEDS_ID_AND_LOOKUP = `needs \`${ID_FIELD}: ${UUID_SCALAR}!\` or \`${ID_FIELD}: ID!\`, and a lookup by id`;
 
 /**
  * Lists a schema's own object types: no root types, no introspection types.
@@ -272,17 +282,18 @@ function isRequired(value: GraphQLArgument | GraphQLInputField): boolean {
 }
 
 /**
- * Tells whether a type is `ID!`.
+ * Tells whether a type is a member's id: `UUID!` or `ID!`.
  *
  * @param type - A field's or argument's type.
- * @returns True for exactly `ID!`.
+ * @returns True for exactly `UUID!` or `ID!`.
  */
 function isRequiredId(type: GraphQLOutputType | GraphQLInputType): boolean {
-  return isNonNullType(type) && isScalarType(type.ofType) && type.ofType.name === 'ID';
+  return isNonNullType(type) && isScalarType(type.ofType) && MEMBER_ID_SCALARS.has(type.ofType.name);
 }
 
 /**
- * Finds a Query field that looks one entity up by id: it takes `id: ID!`, needs nothing else, and returns the type.
+ * Finds a Query field that looks one entity up by id: it takes `id: UUID!` or `id: ID!`, needs nothing else, and
+ * returns the type.
  *
  * @param schema - The upstream's schema.
  * @param type - The entity's type.
@@ -301,7 +312,18 @@ function lookupOf(schema: GraphQLSchema, type: GraphQLObjectType): GraphQLField<
 }
 
 /**
- * Checks that a type can be a member: it has `id: ID!` and a lookup by it.
+ * Reads the type a member's lookup takes its id as, which its fetch declares `$id` with.
+ *
+ * @param member - A ready member.
+ * @returns `UUID!` or `ID!`.
+ */
+function lookupIdType(member: ReadyMember): string {
+  const idArgument = member.lookup.args.find((argument) => argument.name === ID_FIELD);
+  return String(idArgument?.type);
+}
+
+/**
+ * Checks that a type can be a member: it has `id: UUID!` or `id: ID!`, and a lookup by it.
  *
  * @param ref - The type.
  * @returns The ready member, or what it lacks.
@@ -314,8 +336,8 @@ function readinessOf(ref: TypeRef): { ready: ReadyMember } | { lacks: string } {
     return { ready: { ...ref, lookup } };
   }
   const missing = [
-    hasId ? null : `${ref.type.name} has no \`${ID_FIELD}: ID!\``,
-    lookup === undefined ? `no Query field takes \`${ID_FIELD}: ID!\` and returns ${ref.type.name}` : null,
+    hasId ? null : `${ref.type.name} has no \`${ID_FIELD}: ${UUID_SCALAR}!\` or \`${ID_FIELD}: ID!\``,
+    lookup === undefined ? `no Query field takes that \`${ID_FIELD}\` and returns ${ref.type.name}` : null,
   ].filter((part) => part !== null);
   return { lacks: `Not ready: ${NEEDS_ID_AND_LOOKUP} (${missing.join('; ')}).` };
 }
@@ -371,18 +393,22 @@ function typeClashNote(name: string, holders: ReadonlyArray<{ member: ReadyMembe
 }
 
 /**
- * Lists the mutations of a member's upstream that the concept's generated mutations would clash with on the
- * unified API: its own `createWidget` beside the generated `createWidget`, for instance.
+ * Lists the root fields of a member's upstream that the concept's generated list and mutations would clash with on
+ * the unified API: its own `widgetCreate` beside the generated one, for instance. Its lookup is renamed by wiring.
  *
  * @param member - The member.
  * @param conceptName - The concept's name.
- * @returns The clashing mutation names.
+ * @returns The clashing field names.
  */
 function generatedNameClashes(member: ReadyMember, conceptName: string): string[] {
+  const names = conceptNames({ name: conceptName });
+  const queries = member.schema.getQueryType()?.getFields() ?? {};
   const mutations = member.schema.getMutationType()?.getFields() ?? {};
-  return GENERATED_MUTATION_VERBS.map((verb) => `${verb}${conceptName}`).filter(
+  const clashingQueries = queries[names.list] === undefined ? [] : [names.list];
+  const clashingMutations = [names.create, names.update, names.attach, names.delete].filter(
     (name) => mutations[name] !== undefined,
   );
+  return [...clashingQueries, ...clashingMutations];
 }
 
 /**
@@ -480,7 +506,7 @@ function writtenBy(fields: readonly ConceptField[], upstream: string): Set<strin
  */
 function fetchDocument(member: ReadyMember, fields: readonly ConceptField[]): string {
   const selected = [ID_FIELD, ...writtenBy(fields, member.upstream)].join(' ');
-  return `query ($${ID_VARIABLE}: ID!) { ${member.lookup.name}(${ID_FIELD}: $${ID_VARIABLE}) { ${selected} } }`;
+  return `query ($${ID_VARIABLE}: ${lookupIdType(member)}) { ${member.lookup.name}(${ID_FIELD}: $${ID_VARIABLE}) { ${selected} } }`;
 }
 
 /**
@@ -625,8 +651,8 @@ function writeDocument(
     );
   }
   const idType = getNamedType(idSlot.type).name;
-  if (ID_TYPES.has(idType) === false) {
-    return leftOut(`its \`${idSlot.path}\` is ${idType}, but a Symphony UUID is an ID or a String`);
+  if (ID_SCALARS.has(idType) === false) {
+    return leftOut(`its \`${idSlot.path}\` is ${idType}, but a Symphony UUID is a ${UUID_SCALAR}, an ID or a String`);
   }
   const bound: { slot: Slot; variable: string; declared: string }[] = [];
   const unbound: string[] = [];
@@ -664,6 +690,48 @@ function writeDocument(
 }
 
 /**
+ * Finds a Query field that lists a type: it returns a list of the type and needs no argument.
+ *
+ * @param schema - The upstream's schema.
+ * @param type - The entity's type.
+ * @returns The first such field, or undefined.
+ */
+function listFieldOf(schema: GraphQLSchema, type: GraphQLObjectType): GraphQLField<unknown, unknown> | undefined {
+  return Object.values(schema.getQueryType()?.getFields() ?? {}).find((field) => {
+    const nullable = getNullableType(field.type);
+    const listsType = isListType(nullable) && getNamedType(nullable) === type;
+    return listsType && field.args.some(isRequired) === false;
+  });
+}
+
+/**
+ * Drafts a member's list document, which selects each entity's id and passes `$limit` on when the field is paged.
+ *
+ * @param member - The member.
+ * @returns The document, or null with why it was left out.
+ */
+function listDocument(member: ReadyMember): DraftDocument {
+  const about = `${member.upstream} ${ConceptOperation.List}`;
+  const field = listFieldOf(member.schema, member.type);
+  if (field === undefined) {
+    const reason = `No Query field returns a list of ${member.type.name} without needing an argument, so the concept lists nothing from ${member.upstream}. A list is optional; write one by hand to list from it.`;
+    return { text: null, reason: { about, reason, confidence: Confidence.Low } };
+  }
+  const limit = field.args.find(
+    (argument) => argument.name === LIMIT_VARIABLE && getNamedType(argument.type).name === 'Int',
+  );
+  const isPaged = limit !== undefined;
+  const text = isPaged
+    ? `query ($${LIMIT_VARIABLE}: Int) { ${field.name}(${LIMIT_VARIABLE}: $${LIMIT_VARIABLE}) { ${ID_FIELD} } }`
+    : `query { ${field.name} { ${ID_FIELD} } }`;
+  const paging = isPaged
+    ? `Its \`${LIMIT_VARIABLE}\` pages it.`
+    : `It takes no \`${LIMIT_VARIABLE}\`, so every id is read for each page.`;
+  const reason = `${field.name} returns a list of ${member.type.name}, so it is the list. ${paging}`;
+  return { text, reason: { about, reason, confidence: isPaged ? Confidence.High : Confidence.Medium } };
+}
+
+/**
  * Drafts one concept from a candidate whose ready members number two or more.
  *
  * @param candidate - The candidate.
@@ -697,7 +765,7 @@ function draftConcept(
     if (clashes.length > 0) {
       reasons.push({
         about: `member ${member.upstream}`,
-        reason: `${member.upstream} has its own ${clashes.join(', ')}, which the unified API's generated ${candidate.name} mutations would clash with, so it won't compose. Rename the concept, or rename those mutations with a wiring override.`,
+        reason: `${member.upstream} has its own ${clashes.join(', ')}, which the unified API's generated ${candidate.name} fields would clash with, so it won't compose. Rename the concept, or rename those fields with a wiring override.`,
         confidence: Confidence.High,
       });
     }
@@ -708,7 +776,7 @@ function draftConcept(
     const documents: DraftMember['documents'] = { [ConceptOperation.Fetch]: fetchDocument(member, fields) };
     reasons.push({
       about: `${member.upstream} fetch`,
-      reason: `${member.lookup.name}(${ID_FIELD}: ID!) returns ${member.type.name}, so it is the fetch.`,
+      reason: `${member.lookup.name}(${ID_FIELD}: ${lookupIdType(member)}) returns ${member.type.name}, so it is the fetch.`,
       confidence: Confidence.High,
     });
     for (const [operation, verb] of WRITE_VERBS) {
@@ -718,6 +786,11 @@ function draftConcept(
       }
       reasons.push(drafted.reason);
     }
+    const listed = listDocument(member);
+    if (listed.text !== null) {
+      documents[ConceptOperation.List] = listed.text;
+    }
+    reasons.push(listed.reason);
     return { upstream: member.upstream, documents };
   });
   return { definition: { name: candidate.name, fields, members: draftMembers }, reasons };

@@ -8,7 +8,13 @@
 //
 // Every entity has one Symphony UUID, the same in every member. Each id a caller sends is checked and
 // lower-cased before any upstream is called; a create without one mints it.
-import { badInput, errorMessage, notFound } from '@cubicecho/server-kit/graphql';
+//
+// A list joins the ids each member's list document returns, in member order without repeats, and reads each id on
+// the page as `read` does. Paging the joined list needs `offset + limit` ids from each member: however the others
+// overlap, those are enough to fill the page. A member whose list fails is left out of it, and only when every
+// member that lists fails does the list fail.
+import { badInput, errorMessage, notFound, upstreamFailed } from '@cubicecho/server-kit/graphql';
+import { CONCEPT_LIST_DEFAULTS } from '../core/defaults.ts';
 import type { GraphQLRequest, GraphQLResponseBody } from '../core/services.ts';
 import {
   type Concept,
@@ -18,10 +24,11 @@ import {
   FieldMode,
   fieldsOwnedBy,
   ID_FIELD,
+  LIMIT_VARIABLE,
   memberApp,
   PRESENCE_FIELD,
 } from './concept.ts';
-import { mintUuid, normalizeUuid } from './uuid.ts';
+import { isUuid, mintUuid, normalizeUuid } from './uuid.ts';
 import {
   boundField,
   boundValueName,
@@ -113,10 +120,23 @@ export interface AttachInput {
   own: FieldValues;
 }
 
+/** Which page of a concept's list to read. */
+export interface ListPage {
+  /** How many entities, CONCEPT_LIST_DEFAULTS.defaultPageSize when left out. */
+  limit?: number | undefined;
+  /** How many to skip first, none when left out. */
+  offset?: number | undefined;
+}
+
 /** The operations behind one concept's query and mutations. Each throws BAD_USER_INPUT for an id that is not a UUID. */
 export interface ConceptEngine {
   /** @returns The concept, or null when no member has it and none failed to say. */
   read(id: string): Promise<ConceptView | null>;
+  /**
+   * @returns One page of the entities the members' list documents name, each read as `read` reads it.
+   * @throws BAD_USER_INPUT for a limit or offset out of range; UPSTREAM_FAILED when every member that lists fails.
+   */
+  list(page: ListPage): Promise<ConceptView[]>;
   create(input: CreateInput): Promise<WriteResult>;
   /** @throws BAD_USER_INPUT when the patch changes nothing. */
   update(input: UpdateInput): Promise<WriteResult>;
@@ -182,6 +202,40 @@ function writeResult(id: string, results: AppWriteResult[]): WriteResult {
 }
 
 /**
+ * Checks a page's bounds and fills in what was left out.
+ *
+ * @param page - The page asked for.
+ * @returns Its limit and offset.
+ * @throws BAD_USER_INPUT for a limit outside 1 to the most a page holds, or a negative offset.
+ */
+function pageBounds(page: ListPage): { limit: number; offset: number } {
+  const { defaultPageSize, maxPageSize } = CONCEPT_LIST_DEFAULTS;
+  const limit = page.limit ?? defaultPageSize;
+  const offset = page.offset ?? 0;
+  if (Number.isInteger(limit) === false || limit < 1 || limit > maxPageSize) {
+    throw badInput(`\`limit\` is a whole number from 1 to ${maxPageSize}.`);
+  }
+  if (Number.isInteger(offset) === false || offset < 0) {
+    throw badInput('`offset` is a whole number, 0 or more.');
+  }
+  return { limit, offset };
+}
+
+/**
+ * Reads the ids out of a list document's root value.
+ *
+ * @param root - The root field's value: a list of entities, each with an `id`.
+ * @returns The ids, lower-cased, skipping entries whose id is not a UUID: no concept entity has one.
+ */
+function listedIds(root: unknown): string[] {
+  const entries = Array.isArray(root) ? root : [];
+  return entries.flatMap((entry) => {
+    const id = isRecord(entry) ? entry[ID_FIELD] : undefined;
+    return isUuid(id) ? [id.toLowerCase()] : [];
+  });
+}
+
+/**
  * Builds the engine for one concept.
  *
  * @param concept - A concept that passed validateConcepts.
@@ -213,12 +267,17 @@ export function createConceptEngine(concept: Concept, execute: ExecuteUpstream):
    * @returns What the upstream answered.
    */
   const run = async (one: EngineMember, operation: ConceptOperation, values: FieldValues): Promise<DocumentOutcome> => {
-    const parsed: MemberDocument = one.documents[operation];
+    const parsed: MemberDocument | null = one.documents[operation];
+    if (parsed === null) {
+      return { answered: false, root: null, error: `${one.app} has no ${operation} document.` };
+    }
     const variables: Record<string, unknown> = {};
     const missing: string[] = [];
     for (const definition of parsed.operation.variableDefinitions ?? []) {
       const name = definition.variable.name.value;
-      const valueName = boundValueName(concept, name);
+      const isListLimit = operation === ConceptOperation.List && name === LIMIT_VARIABLE;
+      // A list binds only $limit; every other document binds by the rule in validate.ts.
+      const valueName = isListLimit ? LIMIT_VARIABLE : boundValueName(concept, name);
       const value = valueName === undefined ? undefined : values[valueName];
       if (value !== undefined) {
         variables[name] = value;
@@ -230,7 +289,7 @@ export function createConceptEngine(concept: Concept, execute: ExecuteUpstream):
       return { answered: false, root: null, error: `${operation} needs ${missing.join(', ')}.` };
     }
     const request = {
-      query: one.member.documents[operation],
+      query: one.member.documents[operation] ?? '',
       variables,
       operationName: parsed.operation.name?.value ?? null,
     };
@@ -306,6 +365,23 @@ export function createConceptEngine(concept: Concept, execute: ExecuteUpstream):
     }
     const sharedValues = Object.fromEntries(shared.map((field) => [field.name, reference?.[field.name] ?? null]));
     return { [ID_FIELD]: id, ...sharedValues, [PRESENCE_FIELD]: presence };
+  };
+
+  const list = async (page: ListPage): Promise<ConceptView[]> => {
+    const { limit, offset } = pageBounds(page);
+    const listing = members.filter((one) => one.documents.list !== null);
+    const outcomes = await Promise.all(
+      listing.map((one) => run(one, ConceptOperation.List, { [LIMIT_VARIABLE]: offset + limit })),
+    );
+    const answered = outcomes.filter((outcome) => outcome.answered);
+    if (listing.length > 0 && answered.length === 0) {
+      const reasons = outcomes.map((outcome, index) => `${listing[index]?.app}: ${outcome.error}`);
+      throw upstreamFailed(`No member could list the ${concept.name}s.`, reasons.join('\n'));
+    }
+    const ids = [...new Set(answered.flatMap((outcome) => listedIds(outcome.root)))];
+    const views = await Promise.all(ids.slice(offset, offset + limit).map(read));
+    // An entity deleted between the list and its read is left out.
+    return views.filter((view) => view !== null);
   };
 
   /**
@@ -407,5 +483,5 @@ export function createConceptEngine(concept: Concept, execute: ExecuteUpstream):
     return writeResult(id, results);
   };
 
-  return { read, create, update, attach, remove };
+  return { read, list, create, update, attach, remove };
 }

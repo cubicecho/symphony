@@ -38,6 +38,7 @@ concepts/<key>.json
   },
   "graphs": [{ "key": "ai", "slots": ["agents", "llm"] }],
   "concepts": [{ "key": "workspace", "graph": "ai", "file": "concepts/workspace.json" }],
+  "wiring": [{ "graph": "ai", "source": "llm", "override": { "renames": { "types": { "Model": "LlmModel" } } } }],
   "modules": [
     {
       "key": "workspaces",
@@ -60,6 +61,7 @@ concepts/<key>.json
 | `slots.*.suggest`  | What to bind it to, or create: a name, URL, kind (`graphql` or `openapi`) and the **names** of the headers it needs. A package never carries a header value. |
 | `graphs`           | Graphs the package makes, each grouping some of its slots' upstreams. Named `name` when given, otherwise `<package>-<key>`.                                  |
 | `concepts`         | Concept definitions, one JSON file each, saved in one of the package's graphs. Each member's `upstream` is a slot key.                                       |
+| `wiring`           | Wiring overrides for the package's graphs, one per source: `graph` key, `source` (a slot key or `concepts`), `override`.                                     |
 | `modules`          | One TSX file each. `upstreams` lists slot or graph keys, the default first.                                                                                  |
 | `pages`            | Pages the package makes, slugged `<package>-<key>`, with its modules placed on them in order.                                                                |
 
@@ -74,6 +76,24 @@ keys, so a package's source never names one instance's upstreams.
 
 A concept's members are rewritten from slot keys to the bound upstreams' names when it is installed. Each member
 keeps its slot key as its `app` name, so the API the graph serves names it the same whatever it is bound to.
+
+## Wiring
+
+A graph's wiring says how each source's types and fields are renamed and which keys entities merge on
+(`get_wiring` and `set_wiring_override` over MCP). A package carries the overrides its graphs need, one per source,
+in `wiring`:
+
+| Field      | Means                                                                                                                                                             |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `graph`    | A graph key of the package.                                                                                                                                       |
+| `source`   | A slot key of that graph, or `concepts` for the graph's concept subgraph (served as `symphony_concepts`).                                                         |
+| `override` | `renames` (`types`, and `fields` keyed `Type.field`), `mergeKeys` and `removeMergeKeys`, as `set_wiring_override` takes them. No `upstream`: the source names it. |
+
+At install a slot key is rewritten to the name of the upstream it is bound to, as concept members are, and the
+override is checked as `set_wiring_override` checks one. The package owns the overrides it writes: an update replaces
+them and drops those its new version no longer has, and an uninstall removes them. An override set by hand on a source
+the package's wiring names is replaced by the package's; one you set on another source of a package graph stays until
+the graph goes. Each shows in the plan as a **wiring** change, named `<source> in <graph>`.
 
 ## Binding
 
@@ -100,7 +120,7 @@ never creates an upstream by itself.
 A plan writes nothing. It lists:
 
 - each slot, the upstream it binds to, and the `requires` coordinates that upstream lacks;
-- each graph, concept, module and page as **create**, **update**, **unchanged** or **delete** (the package made it,
+- each graph, concept, wiring override, module and page as **create**, **update**, **unchanged** or **delete** (the package made it,
   and its manifest no longer has it);
 - each module compiled against the bound schemas, with its errors. A module over a package graph that is new or
   changing is only parsed here; it is checked again once the graph composes;
@@ -121,7 +141,7 @@ A module that does not compile does not block the install: it is stored failing,
 - An installed package's `bindings` keep each slot's `upstreamId` even after that upstream is deleted; its `upstream`
   is then null, and the package list says which slot lost its upstream. `PackagePlan.installedRef` is the ref the
   installed package was fetched at, which an update keeps unless given another.
-- **Uninstall** deletes every graph, concept, module and page the package made. Your upstreams stay. It is refused
+- **Uninstall** deletes every graph, concept, wiring override, module and page the package made. Your upstreams stay. It is refused
   while a module from outside the package is written against one of its graphs.
 
 ## Sources
@@ -144,7 +164,7 @@ package.
 `exportPackage` (admin API) or `export_package` (MCP) takes modules (by id or slug), pages (by slug; the modules on
 them come too) and concepts (by id), and writes the package: each upstream they read becomes a slot named by the
 alias the modules call it by, with a suggestion naming the upstream, its URL and its header names; each graph becomes
-a package graph. The admin API also returns the files as a `.tar.gz`, with the package's `name` and `version`; the
+a package graph, and its wiring overrides (yours or a package's) its `wiring` entries. The admin API also returns the files as a `.tar.gz`, with the package's `name` and `version`; the
 web app downloads it as `<name>-<version>.tar.gz`. Commit the files to a repository to share them.
 
 ## Example
@@ -178,3 +198,10 @@ mutation {
   }
 }
 ```
+
+## Examples
+
+[examples/ai-workspace](../examples/ai-workspace) is one Workspace across agent-router, llm-router and mcp-router,
+stored in each under one shared UUID: three slots, a graph over them, the Workspace concept, a module and a page.
+Its README says how to install it (`github:cubicecho/symphony/examples/ai-workspace@main`) and how the graph
+handles the routers' UUID ids, filter lookups and shared names.

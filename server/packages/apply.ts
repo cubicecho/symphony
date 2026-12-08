@@ -1,5 +1,5 @@
 // Writes a plan in one transaction: the package's row (so everything it makes can point at it), its removals, then
-// graphs → concepts → modules → pages, each through its service's write with the package as owner. The plan has
+// graphs → concepts → wiring → modules → pages, each through its service's write with the package as owner. The plan has
 // already checked and compiled everything. The events the services would send are returned for the caller to send
 // once the transaction has committed.
 import { eq } from 'drizzle-orm';
@@ -8,6 +8,7 @@ import type { Database } from '../db/client.ts';
 import { packages } from '../db/schema.ts';
 import { removeConcept, writeConcept } from '../gateway/concept-service.ts';
 import { removeGraph, writeGraph } from '../gateway/graph-service.ts';
+import { removeWiringOverride, writeWiringOverride } from '../gateway/wiring-service.ts';
 import { removeModule, writeModule } from '../modules/module-service.ts';
 import { removePage, replaceItems, writePage } from '../pages/page-service.ts';
 import {
@@ -26,8 +27,8 @@ export interface AppliedChanges {
   record: InstalledPackage;
   /** Graphs added, changed or removed. */
   graphEvents: GraphEvent[];
-  /** Graphs whose concepts changed. */
-  conceptChanges: SourcesChange[];
+  /** Graphs whose concepts or wiring overrides changed. */
+  sourcesChanges: SourcesChange[];
 }
 
 /** Each kind's removal, through its service's write. */
@@ -35,6 +36,7 @@ const REMOVERS: Readonly<Record<PackageEntityKind, (db: Database, id: string) =>
   [PackageEntityKind.Page]: removePage,
   [PackageEntityKind.Module]: removeModule,
   [PackageEntityKind.Concept]: removeConcept,
+  [PackageEntityKind.Wiring]: removeWiringOverride,
   [PackageEntityKind.Graph]: removeGraph,
 };
 
@@ -43,28 +45,35 @@ const REMOVERS: Readonly<Record<PackageEntityKind, (db: Database, id: string) =>
  *
  * @param tx - The transaction open on the database.
  * @param removals - What to remove.
- * @param owned - What the package made, for the removed graphs' and concepts' graphs.
+ * @param owned - What the package made, for the graphs of the removed concepts and overrides.
  * @returns The events the removals make.
  */
 async function remove(
   tx: Database,
   removals: readonly PlannedRemoval[],
-  owned: Pick<OwnedRows, 'concepts'>,
-): Promise<Pick<AppliedChanges, 'graphEvents' | 'conceptChanges'>> {
+  owned: Pick<OwnedRows, 'concepts' | 'wiring'>,
+): Promise<Pick<AppliedChanges, 'graphEvents' | 'sourcesChanges'>> {
   for (const removal of removals) {
     await REMOVERS[removal.kind](tx, removal.id);
   }
   const idsOf = (kind: PackageEntityKind) => removals.filter((one) => one.kind === kind).map((one) => one.id);
   const conceptIds = idsOf(PackageEntityKind.Concept);
+  const wiringIds = idsOf(PackageEntityKind.Wiring);
   const graphIds = idsOf(PackageEntityKind.Graph);
   const graphEvents = removals
     .filter((one) => one.kind === PackageEntityKind.Graph)
     .map((one) => ({ change: GraphChange.Removed, id: one.id, name: one.name, previousName: one.name }));
-  // A removed graph takes its concepts with it, and its own event recomposes what served them.
-  const conceptChanges = owned.concepts
-    .filter((row) => conceptIds.includes(row.id) && graphIds.includes(row.graphId) === false)
-    .map((row) => ({ scope: row.graphId, reason: `concept ${row.name} removed` }));
-  return { graphEvents, conceptChanges };
+  // A removed graph takes its concepts and wiring with it, and its own event recomposes what served them.
+  const isKeptGraph = (graphId: string | null) => graphId !== null && graphIds.includes(graphId) === false;
+  const sourcesChanges = [
+    ...owned.concepts
+      .filter((row) => conceptIds.includes(row.id) && isKeptGraph(row.graphId))
+      .map((row) => ({ scope: row.graphId, reason: `concept ${row.name} removed` })),
+    ...owned.wiring
+      .filter((row) => wiringIds.includes(row.id) && isKeptGraph(row.graphId))
+      .map((row) => ({ scope: row.graphId, reason: `wiring override for ${row.source} cleared` })),
+  ];
+  return { graphEvents, sourcesChanges };
 }
 
 /**
@@ -101,7 +110,7 @@ export async function applyPlan(db: Database, plan: PackagePlan, owned: OwnedRow
     const ownerOf = (packageKey: string) => ({ packageId: record.id, packageKey });
     const removed = await remove(tx, plan.removals, owned);
     const graphEvents = [...removed.graphEvents];
-    const conceptChanges = [...removed.conceptChanges];
+    const sourcesChanges = [...removed.sourcesChanges];
 
     const graphIds = new Map<string, string>();
     for (const graph of plan.graphs) {
@@ -121,7 +130,14 @@ export async function applyPlan(db: Database, plan: PackagePlan, owned: OwnedRow
       const graphId = graphIds.get(concept.graphKey) ?? '';
       const { name, definition, existingId } = concept;
       await writeConcept(tx, { graphId, name, definition, existingId, owner: ownerOf(concept.key) });
-      conceptChanges.push({ scope: graphId, reason: `concept ${name} saved by package ${manifest.name}` });
+      sourcesChanges.push({ scope: graphId, reason: `concept ${name} saved by package ${manifest.name}` });
+    }
+
+    for (const wiring of plan.wiring.filter((one) => one.action !== PackageAction.Unchanged)) {
+      const graphId = graphIds.get(wiring.graphKey) ?? '';
+      const { source, override, existingId } = wiring;
+      await writeWiringOverride(tx, { graphId, source, override, existingId, owner: ownerOf(wiring.key) });
+      sourcesChanges.push({ scope: graphId, reason: `wiring override for ${source} set by package ${manifest.name}` });
     }
 
     const moduleIds = new Map<string, string>();
@@ -158,7 +174,7 @@ export async function applyPlan(db: Database, plan: PackagePlan, owned: OwnedRow
       }));
       await replaceItems(tx, slug, placed);
     }
-    return { record, graphEvents, conceptChanges };
+    return { record, graphEvents, sourcesChanges };
   });
 }
 

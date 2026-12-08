@@ -7,7 +7,7 @@ It builds runtime web UIs over GraphQL APIs that have none of their own.
 - **REST upstreams.** A REST API with an OpenAPI 3 document is an upstream too (kind `OPENAPI`): give its base URL and its document's URL. Symphony generates a GraphQL schema from the document (one root field per `operationId`), and runs each query on a gateway of its own that makes the REST calls, with the upstream's headers. It can join a graph like any other upstream. It has no subscriptions.
 - **Modules.** A module is one React (TSX) file over one or more upstreams, listed in order. Plain `gql` documents go to the first (the default), and `gql.from('<name>')` documents to another. Agents write them over MCP, and people write them in the web editor.
 - **Checks.** Symphony checks every module (allowed imports, a default export, and GraphQL documents each validated against its own upstream's cached schema), then compiles it with esbuild. Errors come back with line and column, so an agent can fix them and submit again.
-- **Graphs.** A graph groups upstreams that share concepts, and composes them with its own concepts into one API at `/unified/<name>/graphql`. It is also a built-in upstream by its name, so a module, or an agent writing one, can work against just that graph. One upstream may be in several graphs, and two graphs may each have a concept of the same name.
+- **Graphs.** A graph groups upstreams that share concepts, and composes them with its own concepts into one API at `/unified/<name>/graphql`. It is also a built-in upstream by its name, so a module, or an agent writing one, can work against just that graph. One upstream may be in several graphs, and two graphs may each have a concept of the same name. Where two of a graph's upstreams use one name for different things, the API its concepts generate keeps it, then the older upstream, and the newer's is prefixed (`Provider` becomes `LlmRouterProvider`, `deleteProvider` becomes `llmRouterDeleteProvider`), as generated wiring a wiring override can change; the entity a concept merges, and its lookups, are never renamed.
 - **The unified upstream.** A built-in upstream named `unified` serves every graph, and the upstreams in none, composed into one API (the schema `/unified/graphql` serves). Where two graphs use one name, the older graph keeps it and the newer's is prefixed (`Team` becomes `HomeTeam`, `createTeam` becomes `homeCreateTeam`); to merge an entity across graphs, set a wiring override on them in the unified API. Graphs and `unified` can't be edited, refreshed or deleted as upstreams, and their modules are checked again whenever a recompose changes their schema.
 - **Pages.** People place modules on pages. Modules render live data through Symphony's proxy, which checks each document before it forwards it. The browser never sees an upstream's address or its credentials.
 
@@ -47,9 +47,11 @@ Then ask for a module, for example "a module showing recent orders as a table".
 You then place the module on a page.
 
 **Concept proposals.** A proposal is for one graph, which all its members are in. `propose_concepts` drafts concepts from the upstreams' cached schemas: object types in two
-or more upstreams whose names match once a prefix or suffix is removed, each with `id: ID!` and a Query lookup by
-id. Fields every member has with one scalar type are shared, the rest owned; `createX` / `updateX` / `deleteX`
-become member documents when their arguments map by name. Each draft comes with reasons, a confidence per
+or more upstreams whose names match once a prefix or suffix is removed, each with `id: UUID!` (the scalar cubicecho APIs
+type ids with) or `id: ID!`, and a Query lookup by id; the drafted documents declare `$id` as the member's argument
+takes it. Fields every member has with one scalar type are shared, the rest owned; `createX` / `updateX` / `deleteX`
+become member documents when their arguments map by name, and a Query field listing the type becomes the optional
+list document. Each draft comes with reasons, a confidence per
 decision, and the concept validator's problems. `submit_concept` stores a definition as a pending proposal (resubmit
 with the returned id until it passes), and a person accepts or rejects it over the admin API
 (`acceptConceptProposal`, `rejectConceptProposal`); accepting saves it as a concept.
@@ -94,7 +96,8 @@ package works on any instance. Install from `https://github.com/<owner>/<repo>/t
 commit the ref resolves to), plan first to see what it would create, change or delete, and update or uninstall it
 later; or export what you built here as one. **A package's modules run in your page**, so install only code you trust.
 The format, binding and update rules are in [docs/packages.md](docs/packages.md). A private repository needs
-`SYMPHONY_GITHUB_TOKEN`.
+`SYMPHONY_GITHUB_TOKEN`. [examples/ai-workspace](examples/ai-workspace) is an example: one workspace across the
+ai-router stack's three services.
 
 ## Trust model (Phase 1)
 

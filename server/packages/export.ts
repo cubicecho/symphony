@@ -1,14 +1,33 @@
 // Turns modules, concepts and pages built on this instance into a package: each upstream they read becomes a slot
-// (named by the alias the modules call it by), each graph a package graph, and the files are laid out as
+// (named by the alias the modules call it by), each graph a package graph with its wiring overrides, and the files are laid out as
 // `symphony-package.json`, `modules/<key>.tsx` and `concepts/<key>.json`, ready to commit to a repository.
 import { gzipSync } from 'node:zlib';
 import { badInput, notFound } from '@cubicecho/server-kit/graphql';
-import { asc, inArray, or } from 'drizzle-orm';
+import { asc, inArray, isNotNull, or } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { slugOf } from '../core/slug.ts';
 import type { Database } from '../db/client.ts';
-import { concepts, graphs, graphUpstreams, items, modules, moduleUpstreams, pages, upstreams } from '../db/schema.ts';
-import { MANIFEST_FILE, type Manifest, type ManifestSlot, readPackage } from './manifest.ts';
+import {
+  concepts,
+  graphs,
+  graphUpstreams,
+  items,
+  modules,
+  moduleUpstreams,
+  pages,
+  upstreams,
+  wiringOverrides,
+} from '../db/schema.ts';
+import { CONCEPT_SOURCE_NAME } from '../gateway/wiring.ts';
+import {
+  CONCEPTS_SOURCE_KEY,
+  MANIFEST_FILE,
+  type Manifest,
+  type ManifestSlot,
+  type ManifestWiring,
+  packageOverrideSchema,
+  readPackage,
+} from './manifest.ts';
 import { writeTar } from './tar.ts';
 
 /** What to export. */
@@ -49,6 +68,7 @@ const JSON_INDENT = 2;
 
 type UpstreamRow = typeof upstreams.$inferSelect;
 type GraphRow = typeof graphs.$inferSelect;
+type WiringRow = typeof wiringOverrides.$inferSelect;
 
 /**
  * Hands out slot and graph keys, one per upstream or graph, refusing two of either under one key.
@@ -132,6 +152,30 @@ function membersToSlots(definition: unknown, keys: ReadonlyMap<string, string>):
     return key === undefined ? member : { ...(member as object), upstream: key };
   });
   return { ...definition, members };
+}
+
+/**
+ * Writes one exported graph's wiring overrides as the manifest's entries, each source named by its slot key or
+ * `concepts`. An override for a source that has left the graph is left out.
+ *
+ * @param rows - The graph's overrides.
+ * @param graph - The graph's key.
+ * @param slotKeys - The slot key of each of the graph's upstreams, by name.
+ * @returns The entries.
+ */
+function wiringEntries(
+  rows: readonly WiringRow[],
+  graph: string,
+  slotKeys: ReadonlyMap<string, string>,
+): ManifestWiring[] {
+  return rows.flatMap((row) => {
+    const source = row.source === CONCEPT_SOURCE_NAME ? CONCEPTS_SOURCE_KEY : slotKeys.get(row.source);
+    if (source === undefined) {
+      return [];
+    }
+    const { upstream: _named, ...override } = row.override;
+    return [{ graph, source, override: packageOverrideSchema.parse(override) }];
+  });
 }
 
 /**
@@ -219,10 +263,15 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
             ),
           )
           .orderBy(asc(moduleUpstreams.position));
-  const [allUpstreams, allGraphs, allMembers] = await Promise.all([
+  const [allUpstreams, allGraphs, allMembers, graphWiring] = await Promise.all([
     db.select().from(upstreams),
     db.select().from(graphs),
     db.select().from(graphUpstreams),
+    db
+      .select()
+      .from(wiringOverrides)
+      .where(isNotNull(wiringOverrides.graphId))
+      .orderBy(asc(wiringOverrides.graphId), asc(wiringOverrides.source)),
   ]);
   const upstreamById = new Map(allUpstreams.map((row) => [row.id, row]));
   const graphById = new Map(allGraphs.map((row) => [row.id, row]));
@@ -292,6 +341,23 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
     files.push({ path: file, content: `${JSON.stringify(definition, null, JSON_INDENT)}\n` });
     return { key, graph: keys.keyOf(concept.graphId) ?? '', file };
   });
+  const graphSlotKeys = (graphId: string) =>
+    new Map(
+      allMembers
+        .filter((member) => member.graphId === graphId)
+        .flatMap((member) => {
+          const upstream = upstreamById.get(member.upstreamId);
+          const key = keys.keyOf(member.upstreamId);
+          return upstream === undefined || key === undefined ? [] : [[upstream.name, key] as const];
+        }),
+    );
+  const manifestWiring = [...usedGraphs.keys()].flatMap((graphId) =>
+    wiringEntries(
+      graphWiring.filter((row) => row.graphId === graphId),
+      keys.keyOf(graphId) ?? '',
+      graphSlotKeys(graphId),
+    ),
+  );
   const manifest: Manifest = {
     name: input.name,
     version: input.version ?? FIRST_VERSION,
@@ -304,6 +370,7 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
         .flatMap((member) => keys.keyOf(member.upstreamId) ?? []),
     })),
     concepts: manifestConcepts,
+    ...(manifestWiring.length === 0 ? {} : { wiring: manifestWiring }),
     modules: manifestModules,
     pages: pageRows.map((page) => ({
       key: page.packageKey ?? page.slug,

@@ -17,7 +17,10 @@ export interface MergeKey {
   keyField: string;
   /** The source's root query field that returns the entity by key, after renames. */
   lookupField: string;
-  /** The lookup field's argument that takes the key, when it is not named like `keyField`. */
+  /**
+   * The lookup field's argument that takes the key, when it is not named like `keyField`. A dotted path
+   * (`where.id.eq`) puts the key inside the argument's input object: `where: { id: { eq: <key> } }`.
+   */
   keyArg?: string;
 }
 

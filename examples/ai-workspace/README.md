@@ -1,0 +1,112 @@
+# ai-workspace
+
+An example package: one **Workspace** across the ai-router stack's three services, agent-router, llm-router and
+mcp-router. Each service keeps its own workspaces; this package treats the three as one entity stored under one
+shared UUID. A create lands in every service, or only the ones you tick, and the list shows where each workspace
+exists.
+
+> **Status: it installs and works.** The concept validates, the three routers and the concept compose as one graph,
+> and `tests/packages/ai-workspace-example.test.ts` installs the package and creates and lists a workspace through
+> it. The caveats are [existing workspaces](#existing-workspaces) and [reaching llm-router](#symphony-has-to-reach-llm-router).
+
+## What it makes
+
+| Kind    | Key          | What                                                                                |
+| ------- | ------------ | ----------------------------------------------------------------------------------- |
+| Slots   | `agents`     | agent-router                                                                        |
+|         | `llm`        | llm-router                                                                          |
+|         | `mcp`        | mcp-router                                                                          |
+| Graph   | `ai`         | `ai-workspace-ai`, over the three slots                                             |
+| Concept | `workspace`  | `Workspace`, in the `ai` graph ([concepts/workspace.json](concepts/workspace.json)) |
+| Module  | `workspaces` | **AI workspaces**: the list, where each exists, and a create, edit and delete form  |
+| Page    | `workspaces` | **AI workspaces** (`ai-workspace-workspaces`), with the module full width           |
+
+### The Workspace concept
+
+| Field               | Mode   | Lives in                                      |
+| ------------------- | ------ | --------------------------------------------- |
+| `id`                | —      | every service, as its own id: the shared UUID |
+| `name`              | shared | every service                                 |
+| `slug`              | shared | every service                                 |
+| `description`       | shared | every service                                 |
+| `maxConcurrentRuns` | owned  | `agents`                                      |
+| `llmEnabled`        | owned  | `llm`, as its `enabled`                       |
+| `mcpEnabled`        | owned  | `mcp`, as its `enabled`                       |
+
+llm-router and mcp-router both have an `enabled`, agent-router doesn't. A shared field is written to every member,
+and an owned one has exactly one owner, so `enabled` is two owned fields, one per service, each aliased from that
+service's `enabled`. They are also two different switches: a workspace can be on for models and off for tools.
+
+Each member uses the routers' generic `workspace(where:)`, `createWorkspace(values:)`, `updateWorkspace(where:, set:)`
+and `deleteWorkspace(where:)`, which all three have with the same shape. `createWorkspace` takes an optional `id`,
+which is how the shared UUID gets in. Each member's `list` document is `workspaces(limit: $limit, orderBy: { id })`,
+selecting only the ids.
+
+The concept serves `workspace(id:)`, `workspaceList(limit:, offset:)`, `workspaceCreate`, `workspaceUpdate`,
+`workspaceAttach` and `workspaceDelete`. Noun first, so they never meet the routers' own `createWorkspace` and
+`workspaces`. The module reads the whole list, with each workspace's presence, from `workspaceList`.
+
+## Install
+
+1. Add the three routers as upstreams, named `agent-router`, `llm-router` and `mcp-router` so the slots bind to them
+   by their suggestion (or bind them by hand in the plan):
+
+   | Upstream       | URL in `docker-compose.stack.yml` | Header                                                        |
+   | -------------- | --------------------------------- | ------------------------------------------------------------- |
+   | `agent-router` | `http://<host>:3100/graphql`      | `Authorization`: `Bearer <AGENT_ROUTER_ADMIN_TOKEN>`          |
+   | `llm-router`   | `http://llm-router:3000/graphql`  | none: llm-router has no auth yet                              |
+   | `mcp-router`   | `http://<host>:3300/graphql`      | `x-api-key`: `<MCP_ROUTER_API_KEY>`, or a key that can manage |
+
+   Enter each credential as a Secret header, or as `${env:SYMPHONY_UPSTREAM_…}`. The package names the headers and
+   never carries a value. In the web app's install dialog, **Create upstream** on an unbound slot fills in the name,
+   URL and header for you.
+
+2. Plan, then install, from GitHub:
+
+   ```graphql
+   query {
+     planPackage(source: "github:cubicecho/symphony/examples/ai-workspace@main") {
+       problems
+       slots { key upstream { name } bindingSource missing }
+     }
+   }
+
+   mutation {
+     installPackage(source: "github:cubicecho/symphony/examples/ai-workspace@main") { package { name commit } }
+   }
+   ```
+
+   Or from a checkout while you work on it (off when `NODE_ENV=production`):
+   `file:/path/to/symphony/examples/ai-workspace`.
+
+### Symphony has to reach llm-router
+
+llm-router has no auth, so the stack publishes no port for it: it is reached only from inside the stack's network
+(ai-router talks to it as `http://llm-router:3000`). For Symphony to bind the `llm` slot, Symphony has to run on that
+network too (on the docker.lan stack, as another service in it), or llm-router has to be published to it, on a
+network you trust.
+
+## Existing workspaces
+
+Only workspaces that share one UUID across the services are one Workspace. A workspace made in the ai-router UI, or
+in each service on its own, has a different id in each, so the list shows it once per service, each present in one.
+To join them, move them onto one id first: delete and recreate them here (ticking every service), or update the ids
+in the services' own databases. **Attach** (ticking a service in the edit form) creates a workspace in one more
+service under the id it already has, copying its shared fields.
+
+## How it works with the routers
+
+The routers are generated by drizzle-graphql, so three things about them shape the graph:
+
+- **Ids are the `UUID` scalar.** Every member document declares `$id: UUID!`, as the routers type ids, and the
+  concept's own `Workspace.id` takes its members' type, `UUID!`, so it composes with theirs.
+- **A lookup binds `$id` inside a filter.** The routers look a workspace up through
+  `workspace(where: { id: { eq: $id } })`. Wiring merges through it, with the merge key's `keyArg` the path to the
+  id, `where.id.eq`.
+- **The routers share names.** Their schemas share names that mean different things (`Provider`, `deleteProvider`,
+  `saveWorkspace`, and more), and the same generic workspace fields (`createWorkspace`, `workspaces`). The graph
+  prefixes a clash with the router's name: the oldest router keeps its names, and a newer one's become
+  `llmRouterDeleteProvider`, `LlmRouterProvider`, `llmRouterCreateWorkspace`. The `Workspace` the concept merges,
+  and its lookups, keep theirs. The renames show as generated wiring on the graph's wiring page and in
+  `get_wiring`, and a wiring override can change them. The concept's own fields put the noun first
+  (`workspaceCreate`, `workspaceList`), so they clash with none of the routers'.

@@ -6,7 +6,13 @@ import { Badge } from '@/components/ui/badge';
 import { CodeBlock } from '@/components/ui/code';
 import { formatCount } from '@/lib/format';
 import { ConceptProblemList } from './concept-problem-list.tsx';
-import { CONCEPT_OPERATIONS, type ConceptProblem, type ConceptSummary, problemsAt } from './concept-summary.ts';
+import {
+  CONCEPT_OPERATIONS,
+  type ConceptProblem,
+  type ConceptSummary,
+  OPTIONAL_OPERATION,
+  problemsAt,
+} from './concept-summary.ts';
 
 interface ConceptSummaryCardProps {
   summary: ConceptSummary;
@@ -107,7 +113,14 @@ export function ConceptSummaryContent({ summary, problems }: ConceptSummaryCardP
                           return (
                             <div key={operation} className="grid gap-1">
                               {document === undefined ? (
-                                <EmptyState compact title={`No ${operation} document.`} />
+                                <EmptyState
+                                  compact
+                                  title={
+                                    operation === OPTIONAL_OPERATION
+                                      ? `No ${operation} document, so the concept lists nothing from ${member.upstream}.`
+                                      : `No ${operation} document.`
+                                  }
+                                />
                               ) : (
                                 <CodeBlock
                                   content={document.text}

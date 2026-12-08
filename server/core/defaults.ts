@@ -177,6 +177,19 @@ export const PROPOSAL_DEFAULTS: Readonly<ProposalSettings> = Object.freeze({
   minSharedNameChars: 3,
 });
 
+/** A concept's list query (concepts/engine.ts): each entity on a page costs one fetch from every member. */
+export interface ConceptListSettings {
+  /** Entities on a page when the query gives no `limit`. */
+  defaultPageSize: number;
+  /** Most entities one page may hold. */
+  maxPageSize: number;
+}
+
+export const CONCEPT_LIST_DEFAULTS: Readonly<ConceptListSettings> = Object.freeze({
+  defaultPageSize: 50,
+  maxPageSize: 100,
+});
+
 /** Bounds on fetching a package (server/packages/fetch.ts). */
 export interface PackageSettings {
   /** Largest gzipped repository tarball downloaded from GitHub, in bytes. */

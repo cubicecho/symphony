@@ -2,6 +2,7 @@
 // compile against the upstreams its slots are bound to, and what stops it being applied. Nothing is written here;
 // apply.ts writes exactly what a plan says.
 import { createHash } from 'node:crypto';
+import { errorMessage } from '@cubicecho/server-kit/graphql';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { type GraphQLSchema, isInputObjectType, isInterfaceType, isObjectType } from 'graphql';
 import { ConceptValidationError } from '../concepts/subgraph.ts';
@@ -20,11 +21,21 @@ import {
   packages,
   pages,
   upstreams as upstreamRows,
+  wiringOverrides,
 } from '../db/schema.ts';
 import { readDefinition } from '../gateway/concept-service.ts';
+import { CONCEPT_SOURCE_NAME, type WiringOverride } from '../gateway/wiring.ts';
+import { parseOverride } from '../gateway/wiring-service.ts';
 import { compileModule } from '../modules/compile.ts';
 import type { CompileResult, CompileUpstream } from '../modules/compile-result.ts';
-import { fileOf, type Manifest, type ManifestSlot, type PackageContents } from './manifest.ts';
+import {
+  CONCEPTS_SOURCE_KEY,
+  fileOf,
+  type Manifest,
+  type ManifestSlot,
+  type PackageContents,
+  wiringKey,
+} from './manifest.ts';
 
 /** What a plan does with one entity. */
 export const PackageAction = {
@@ -40,6 +51,8 @@ export type PackageAction = (typeof PackageAction)[keyof typeof PackageAction];
 export const PackageEntityKind = {
   Graph: 'graph',
   Concept: 'concept',
+  /** A wiring override for one source of one of the package's graphs. */
+  Wiring: 'wiring',
   Module: 'module',
   Page: 'page',
 } as const;
@@ -100,6 +113,15 @@ export interface PlannedConcept extends PlannedEntity {
   problems: ConceptProblem[];
 }
 
+/** A wiring override for one source of a package graph. Its key is `<graph>/<source>` as the manifest names them. */
+export interface PlannedWiring extends PlannedEntity {
+  graphKey: string;
+  /** The source's name: the bound upstream's, or the concept subgraph's. */
+  source: string;
+  /** The override, named for the source. */
+  override: WiringOverride;
+}
+
 /** One upstream of a planned module: a slot's bound upstream, or one of the package's graphs. */
 export interface PlannedModuleUpstream {
   /** The slot or graph key, which the source calls it by. */
@@ -152,6 +174,7 @@ export interface PackagePlan {
   slots: PlannedSlot[];
   graphs: PlannedGraph[];
   concepts: PlannedConcept[];
+  wiring: PlannedWiring[];
   modules: PlannedModule[];
   pages: PlannedPage[];
   removals: PlannedRemoval[];
@@ -182,6 +205,7 @@ export interface PlannerDeps {
 export interface OwnedRows {
   graphs: (typeof graphs.$inferSelect & { upstreamIds: string[] })[];
   concepts: (typeof concepts.$inferSelect)[];
+  wiring: (typeof wiringOverrides.$inferSelect)[];
   modules: (typeof modules.$inferSelect & { upstreams: { upstreamId: string; alias: string }[] })[];
   pages: (typeof pages.$inferSelect & { items: (typeof items.$inferSelect)[] })[];
 }
@@ -212,15 +236,16 @@ export function packageSlug(packageName: string, key: string): string {
  *
  * @param db - The database.
  * @param packageId - The package; null reads nothing.
- * @returns Its graphs, concepts, modules and pages, with their upstreams and items.
+ * @returns Its graphs, concepts, wiring overrides, modules and pages, with their upstreams and items.
  */
 export async function readOwned(db: Database, packageId: string | null): Promise<OwnedRows> {
   if (packageId === null) {
-    return { graphs: [], concepts: [], modules: [], pages: [] };
+    return { graphs: [], concepts: [], wiring: [], modules: [], pages: [] };
   }
-  const [graphRows, conceptRows, moduleRows, pageRows] = await Promise.all([
+  const [graphRows, conceptRows, wiringRows, moduleRows, pageRows] = await Promise.all([
     db.select().from(graphs).where(eq(graphs.packageId, packageId)),
     db.select().from(concepts).where(eq(concepts.packageId, packageId)),
+    db.select().from(wiringOverrides).where(eq(wiringOverrides.packageId, packageId)),
     db.select().from(modules).where(eq(modules.packageId, packageId)),
     db.select().from(pages).where(eq(pages.packageId, packageId)),
   ]);
@@ -249,6 +274,7 @@ export async function readOwned(db: Database, packageId: string | null): Promise
         .sort(),
     })),
     concepts: conceptRows,
+    wiring: wiringRows,
     modules: moduleRows.map((row) => ({
       ...row,
       upstreams: listings
@@ -271,6 +297,7 @@ export function removalsOf(owned: OwnedRows, manifest: Manifest | null): Planned
   const keptPages = keep(manifest?.pages);
   const keptModules = keep(manifest?.modules);
   const keptConcepts = keep(manifest?.concepts);
+  const keptWiring = new Set((manifest?.wiring ?? []).map(wiringKey));
   const keptGraphs = keep(manifest?.graphs);
   const isGone = (kept: Set<string>, key: string | null) => key === null || kept.has(key) === false;
   return [
@@ -298,6 +325,15 @@ export function removalsOf(owned: OwnedRows, manifest: Manifest | null): Planned
         kind: PackageEntityKind.Concept,
         key: row.packageKey ?? '',
         name: row.name,
+        id: row.id,
+        locallyModified: false,
+      })),
+    ...owned.wiring
+      .filter((row) => isGone(keptWiring, row.packageKey))
+      .map((row) => ({
+        kind: PackageEntityKind.Wiring,
+        key: row.packageKey ?? '',
+        name: row.source,
         id: row.id,
         locallyModified: false,
       })),
@@ -419,6 +455,7 @@ export async function planPackage(deps: PlannerDeps, input: PlanInput): Promise<
 
   const plannedGraphs = await planGraphs(deps, manifest, owned, boundUpstream, problems);
   const plannedConcepts = planConcepts(input.contents, owned, plannedGraphs, boundUpstream, problems);
+  const plannedWiring = await planWiring(db, manifest, owned, plannedGraphs, boundUpstream, problems);
   const plannedModules = await planModules(deps, input.contents, owned, plannedGraphs, boundUpstream, problems);
   const plannedPages = await planPages(db, manifest, owned, plannedModules, problems);
   const removals = removalsOf(owned, manifest);
@@ -433,6 +470,7 @@ export async function planPackage(deps: PlannerDeps, input: PlanInput): Promise<
     slots,
     graphs: plannedGraphs,
     concepts: plannedConcepts,
+    wiring: plannedWiring,
     modules: plannedModules,
     pages: plannedPages,
     removals,
@@ -604,6 +642,65 @@ function planConcepts(
       graphKey: entry.graph,
       definition,
       problems: read.problems,
+    };
+  });
+}
+
+/**
+ * Plans the wiring overrides: each source named by its bound upstream, or the concept subgraph's name, and checked
+ * as setting it by hand would check it. An override the package did not write, already on the source in its graph,
+ * is replaced and taken over.
+ *
+ * @param db - The database.
+ * @param manifest - The manifest.
+ * @param owned - What the package made before.
+ * @param plannedGraphs - The planned graphs.
+ * @param bound - Each bound slot's upstream.
+ * @param problems - Where blocking problems go.
+ * @returns The planned overrides.
+ */
+async function planWiring(
+  db: Database,
+  manifest: Manifest,
+  owned: OwnedRows,
+  plannedGraphs: readonly PlannedGraph[],
+  bound: ReadonlyMap<string, Upstream>,
+  problems: string[],
+): Promise<PlannedWiring[]> {
+  const entries = manifest.wiring ?? [];
+  const graphIds = plannedGraphs.flatMap((graph) => graph.existingId ?? []);
+  const inGraphs =
+    entries.length === 0 || graphIds.length === 0
+      ? []
+      : await db.select().from(wiringOverrides).where(inArray(wiringOverrides.graphId, graphIds));
+  return entries.map((entry) => {
+    const key = wiringKey(entry);
+    const graph = plannedGraphs.find((one) => one.key === entry.graph);
+    const graphId = graph?.existingId ?? null;
+    const isConcepts = entry.source === CONCEPTS_SOURCE_KEY;
+    // An unbound slot is already a problem of its own; its key stands in for the name.
+    const source = isConcepts ? CONCEPT_SOURCE_NAME : (bound.get(entry.source)?.name ?? entry.source);
+    let override: WiringOverride = { ...entry.override, upstream: source };
+    try {
+      override = parseOverride(source, entry.override);
+    } catch (error) {
+      problems.push(`Wiring "${key}": ${errorMessage(error)}`);
+    }
+    const ownedRow = owned.wiring.find((row) => row.packageKey === key);
+    const existing = ownedRow ?? inGraphs.find((row) => row.graphId === graphId && row.source === source);
+    const isSame =
+      ownedRow !== undefined &&
+      ownedRow.graphId === graphId &&
+      ownedRow.source === source &&
+      isSameJson(ownedRow.override, override);
+    return {
+      key,
+      name: `${source} in ${graph?.name ?? entry.graph}`,
+      action: existing === undefined ? PackageAction.Create : isSame ? PackageAction.Unchanged : PackageAction.Update,
+      existingId: existing?.id ?? null,
+      graphKey: entry.graph,
+      source,
+      override,
     };
   });
 }
