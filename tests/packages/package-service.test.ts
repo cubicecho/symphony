@@ -8,7 +8,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventFeed } from '../../server/core/events.ts';
 import type { GraphEvent, PackageService, SourcesChange, UpstreamService } from '../../server/core/services.ts';
 import type { Database, OpenedDatabase } from '../../server/db/client.ts';
-import { concepts, graphs, items, modules, moduleUpstreams, packages, pages } from '../../server/db/schema.ts';
+import {
+  concepts,
+  graphs,
+  items,
+  modules,
+  moduleUpstreams,
+  packages,
+  pages,
+  wiringOverrides,
+} from '../../server/db/schema.ts';
+import { createConceptService } from '../../server/gateway/concept-service.ts';
+import { createWiringService } from '../../server/gateway/wiring-service.ts';
 import { RUNTIME_IMPORTS } from '../../server/modules/allowlist.ts';
 import { applyPlan } from '../../server/packages/apply.ts';
 import { createPackageFetcher, type PackageFetcher } from '../../server/packages/fetch.ts';
@@ -19,12 +30,13 @@ import { createUpstreamService } from '../../server/upstreams/upstream-service.t
 import { openTestDatabase } from '../db.ts';
 import { createConceptUpstreams } from '../fixtures/concept-upstreams.ts';
 import { DEMO_DIR } from '../fixtures/demo-package.ts';
+import { createTestScopes } from '../fixtures/graphs.ts';
 import { FIXTURE_URL, fixtureFetch } from '../fixtures/upstream.ts';
 
 /** The demo's slots bound to this instance's upstreams, which have names of their own. */
 const BINDINGS = { directory: 'dir-api', billing: 'billing-api' };
 
-/** One test database with the three fixture upstreams added. */
+/** One test database with the three fixture upstreams added, and the wiring following its graphs. */
 interface Instance {
   opened: OpenedDatabase;
   upstreams: UpstreamService;
@@ -60,6 +72,9 @@ async function openInstance(): Promise<Instance> {
   changes.subscribe((change) => {
     conceptChanges.push(change);
   });
+  const { graphs: graphService, scopes } = createTestScopes(opened.db, upstreams);
+  const conceptService = createConceptService({ db: opened.db, scopes, graphs: graphService });
+  createWiringService({ db: opened.db, concepts: conceptService, scopes, graphEvents: graphFeed });
   const service = (fetcher: PackageFetcher = createPackageFetcher({ allowLocal: true })) =>
     createPackageService({
       db: opened.db,
@@ -308,5 +323,13 @@ describe('uninstalling', () => {
     expect(await counts(a.opened.db)).toEqual({ packages: 0, graphs: 0, concepts: 0, modules: 0, pages: 0, items: 0 });
     expect(a.graphEvents.at(-1)).toMatchObject({ change: 'removed', name: 'demo-teams' });
     expect(await a.service().uninstall('demo')).toBe(false);
+  });
+
+  it('clears the wiring overrides set for the graphs it removes', async () => {
+    await a.service().install({ source: SOURCE, bindings: BINDINGS });
+    const unifiedOverride = { graphId: null, source: 'demo-teams', override: { upstream: 'demo-teams' } };
+    await a.opened.db.insert(wiringOverrides).values(unifiedOverride);
+    expect(await a.service().uninstall('demo')).toBe(true);
+    expect(await a.opened.db.select().from(wiringOverrides)).toEqual([]);
   });
 });
