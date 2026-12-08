@@ -103,6 +103,8 @@ export interface ModuleSettings {
   maxNameChars: number;
   /** Most upstreams one module may read. */
   maxUpstreams: number;
+  /** Longest module slug, in characters. */
+  maxSlugChars: number;
 }
 
 export const MODULE_DEFAULTS: Readonly<ModuleSettings> = Object.freeze({
@@ -110,6 +112,7 @@ export const MODULE_DEFAULTS: Readonly<ModuleSettings> = Object.freeze({
   maxDocuments: 20,
   maxNameChars: 80,
   maxUpstreams: 8,
+  maxSlugChars: 80,
 });
 
 /** How a page lays out its modules. */
@@ -172,4 +175,26 @@ export interface ProposalSettings {
 
 export const PROPOSAL_DEFAULTS: Readonly<ProposalSettings> = Object.freeze({
   minSharedNameChars: 3,
+});
+
+/** Bounds on fetching a package (server/packages/fetch.ts). */
+export interface PackageSettings {
+  /** Largest gzipped repository tarball downloaded from GitHub, in bytes. */
+  maxDownloadBytes: number;
+  /** Largest repository tarball once unzipped, in bytes: the whole repository, before the package is picked out. */
+  maxArchiveBytes: number;
+  /** Largest package, all its files together, in bytes. */
+  maxPackageBytes: number;
+  /** Most files one package may hold. */
+  maxFiles: number;
+  /** How long each request to GitHub may take, in milliseconds. */
+  fetchTimeoutMs: number;
+}
+
+export const PACKAGE_DEFAULTS: Readonly<PackageSettings> = Object.freeze({
+  maxDownloadBytes: 25_000_000,
+  maxArchiveBytes: 100_000_000,
+  maxPackageBytes: 2_000_000,
+  maxFiles: 200,
+  fetchTimeoutMs: 30_000,
 });

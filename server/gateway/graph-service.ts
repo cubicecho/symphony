@@ -2,7 +2,7 @@
 
 import { badInput, conflict, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, eq, inArray } from 'drizzle-orm';
-import { UUID_PATTERN } from '../core/consts.ts';
+import { GRAPH_NAME_PATTERN, UUID_PATTERN } from '../core/consts.ts';
 import { GRAPH_DEFAULTS } from '../core/defaults.ts';
 import type { EventFeed } from '../core/events.ts';
 import {
@@ -11,6 +11,7 @@ import {
   type GraphEvent,
   type GraphInput,
   type GraphService,
+  type PackageOwner,
   type UpstreamService,
 } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
@@ -28,8 +29,55 @@ export interface GraphServiceDeps {
 
 type GraphRow = typeof graphs.$inferSelect;
 
-/** A graph's name is in its URL and prefixes GraphQL names that clash, so it is a slug. */
-const GRAPH_NAME = /^[a-z][a-z0-9-]*$/;
+/** A graph to write, checked. */
+export interface GraphWrite {
+  name: string;
+  /** Its upstreams' ids, each once. */
+  upstreamIds: readonly string[];
+  /** The graph to change, or null for a new one. */
+  existingId: string | null;
+  /** The package it is written for; left out, the row's owner stays as it is. */
+  owner?: PackageOwner;
+}
+
+/**
+ * Writes a graph and its upstreams. It checks nothing and announces nothing: the caller checks first, and announces
+ * once its transaction has committed.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param write - The graph.
+ * @returns The graph's row.
+ */
+export async function writeGraph(db: Database, write: GraphWrite): Promise<GraphRow> {
+  const values = { name: write.name, ...write.owner };
+  const [written] =
+    write.existingId === null
+      ? await db.insert(graphs).values(values).returning()
+      : await db.update(graphs).set(values).where(eq(graphs.id, write.existingId)).returning();
+  if (written === undefined) {
+    throw new Error('The graph write returned no row.');
+  }
+  await db.delete(graphUpstreams).where(eq(graphUpstreams.graphId, written.id));
+  if (write.upstreamIds.length > 0) {
+    const members = write.upstreamIds.map((upstreamId) => ({ graphId: written.id, upstreamId }));
+    await db.insert(graphUpstreams).values(members);
+  }
+  return written;
+}
+
+/**
+ * Removes a graph; its upstreams, its concepts and the wiring overrides in its scope go with it. It checks nothing and
+ * announces nothing: the caller checks that no module reads it first, and announces once its transaction has
+ * committed, which is what clears the overrides named for it in other scopes.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param id - The graph's id.
+ * @returns Whether there was one to remove.
+ */
+export async function removeGraph(db: Database, id: string): Promise<boolean> {
+  const removed = await db.delete(graphs).where(eq(graphs.id, id)).returning({ id: graphs.id });
+  return removed.length > 0;
+}
 
 /**
  * Builds the graph service.
@@ -84,7 +132,7 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
    * @throws BAD_USER_INPUT, CONFLICT.
    */
   const checkName = async (name: string, ownId: string | null): Promise<void> => {
-    const isValid = GRAPH_NAME.test(name) && name.length <= GRAPH_DEFAULTS.maxNameChars;
+    const isValid = GRAPH_NAME_PATTERN.test(name) && name.length <= GRAPH_DEFAULTS.maxNameChars;
     if (isValid === false) {
       throw badInput(
         `A graph's name is 1–${GRAPH_DEFAULTS.maxNameChars} lowercase letters, digits or dashes, starting with a letter.`,
@@ -137,24 +185,7 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
     const name = input.name.trim();
     await checkName(name, existing?.id ?? null);
     const upstreamIds = await upstreamIdsOf(input.upstreams);
-    const row = await db.transaction(async (tx): Promise<GraphRow | undefined> => {
-      const [written] =
-        existing === null
-          ? await tx.insert(graphs).values({ name }).returning()
-          : await tx.update(graphs).set({ name }).where(eq(graphs.id, existing.id)).returning();
-      if (written === undefined) {
-        return undefined;
-      }
-      await tx.delete(graphUpstreams).where(eq(graphUpstreams.graphId, written.id));
-      if (upstreamIds.length > 0) {
-        const members = upstreamIds.map((upstreamId) => ({ graphId: written.id, upstreamId }));
-        await tx.insert(graphUpstreams).values(members);
-      }
-      return written;
-    });
-    if (row === undefined) {
-      throw new Error('The graph write returned no row.');
-    }
+    const row = await db.transaction((tx) => writeGraph(tx, { name, upstreamIds, existingId: existing?.id ?? null }));
     const change = existing === null ? GraphChange.Added : GraphChange.Updated;
     console.log(`[graphs] ${name}: ${change}`);
     await deps.events?.emit({ change, id: row.id, name, previousName: existing?.name ?? name });
@@ -170,6 +201,12 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
 
     update: async (id, input) => write(input, await resolve(id)),
 
+    save: async (input) => {
+      const name = input.name.trim();
+      const namesake = (await list()).find((graph) => graph.name === name) ?? null;
+      return write(input, namesake);
+    },
+
     remove: async (id) => {
       const graph = await find(id);
       if (graph === null) {
@@ -184,7 +221,7 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
         const names = readers.map((module) => module.name).join(', ');
         throw conflict(`Modules are written against the graph "${graph.name}": ${names}. Delete or move them first.`);
       }
-      await db.delete(graphs).where(eq(graphs.id, graph.id));
+      await db.transaction((tx) => removeGraph(tx, graph.id));
       console.log(`[graphs] ${graph.name}: removed`);
       await deps.events?.emit({
         change: GraphChange.Removed,

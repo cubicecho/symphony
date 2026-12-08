@@ -2,33 +2,101 @@
 // on every move, so places stay 0..n-1 with no gaps.
 
 import { badInput, notFound } from '@cubicecho/server-kit/graphql';
-import { asc, eq } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { LAYOUT_DEFAULTS, type LayoutSettings } from '../core/defaults.ts';
-import { HOME_SLUG, type Page, type PageService } from '../core/services.ts';
+import { HOME_SLUG, type PackageOwner, type Page, type PageService } from '../core/services.ts';
+import { freeSlug, isSlug, slugOf } from '../core/slug.ts';
 import type { Database } from '../db/client.ts';
 import { items, modules, pages } from '../db/schema.ts';
 
 const HOME_TITLE = 'Home';
 const MAX_TITLE_CHARS = 60;
+/** A page's slug is in its URL, so it is kept as short as a title. */
+const MAX_SLUG_CHARS = 60;
 /** The two directions an item moves in. */
 const MOVE_OFFSETS = [-1, 1];
 
 type ItemRow = typeof items.$inferSelect;
 
+/** A page to write, checked. */
+export interface PageWrite {
+  slug: string;
+  title: string;
+  /** Whether the page is new, and goes last. */
+  isNew: boolean;
+  /** The package it is written for; left out, the row's owner stays as it is. */
+  owner?: PackageOwner;
+}
+
+/** A module placed on a page, checked. */
+export interface ItemWrite {
+  moduleId: string;
+  columnSpan: number;
+  fullWidth: boolean;
+}
+
 /**
- * Makes a slug from a title.
+ * Writes a page, adding a new one last. It checks nothing: the caller has.
  *
- * @param title - The page's title.
- * @returns Lower-case words joined by dashes, or `page` when nothing is left.
+ * @param db - The database, or a transaction open on it.
+ * @param write - The page.
  */
-function slugOf(title: string): string {
-  const slug = title
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return slug === '' ? 'page' : slug;
+export async function writePage(db: Database, write: PageWrite): Promise<void> {
+  const { slug, title, owner } = write;
+  if (write.isNew === false) {
+    await db
+      .update(pages)
+      .set({ title, ...owner })
+      .where(eq(pages.slug, slug));
+    return;
+  }
+  const [counted] = await db.select({ count: count() }).from(pages);
+  await db.insert(pages).values({ slug, title, position: counted?.count ?? 0, ...owner });
+}
+
+/**
+ * Places modules on a page, in order from a position.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param pageSlug - The page.
+ * @param placed - The modules, checked.
+ * @param firstPosition - The first one's position.
+ */
+export async function insertItems(
+  db: Database,
+  pageSlug: string,
+  placed: readonly ItemWrite[],
+  firstPosition: number,
+): Promise<void> {
+  if (placed.length === 0) {
+    return;
+  }
+  await db.insert(items).values(placed.map((item, index) => ({ ...item, pageSlug, position: firstPosition + index })));
+}
+
+/**
+ * Replaces everything on a page with the modules given.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param pageSlug - The page.
+ * @param placed - The modules, checked, in order.
+ */
+export async function replaceItems(db: Database, pageSlug: string, placed: readonly ItemWrite[]): Promise<void> {
+  await db.delete(items).where(eq(items.pageSlug, pageSlug));
+  await insertItems(db, pageSlug, placed, 0);
+}
+
+/**
+ * Removes a page and everything placed on it. It checks nothing: the caller keeps Home.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param slug - The page.
+ * @returns Whether there was one to remove.
+ */
+export async function removePage(db: Database, slug: string): Promise<boolean> {
+  const removed = await db.delete(pages).where(eq(pages.slug, slug)).returning({ slug: pages.slug });
+  return removed.length > 0;
 }
 
 /**
@@ -88,6 +156,67 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
   };
 
   /**
+   * Checks and trims a page's title.
+   *
+   * @param title - What the caller gave.
+   * @returns The title, trimmed.
+   * @throws BAD_USER_INPUT when it is empty or too long.
+   */
+  const cleanTitle = (title: string): string => {
+    const clean = title.trim();
+    const isValid = clean !== '' && clean.length <= MAX_TITLE_CHARS;
+    if (isValid === false) {
+      throw badInput(`A page's title is 1–${MAX_TITLE_CHARS} characters.`);
+    }
+    return clean;
+  };
+
+  /**
+   * Checks a slug a caller chose.
+   *
+   * @param slug - What the caller gave.
+   * @returns The same.
+   * @throws BAD_USER_INPUT when it is not a slug, or too long.
+   */
+  const checkSlug = (slug: string): string => {
+    const isValid = isSlug(slug) && slug.length <= MAX_SLUG_CHARS;
+    if (isValid === false) {
+      throw badInput(
+        `A page's slug is 1–${MAX_SLUG_CHARS} lower-case letters and digits, in words joined by dashes, such as "sales-overview".`,
+      );
+    }
+    return slug;
+  };
+
+  /**
+   * Adds a page last.
+   *
+   * @param slug - Its slug, free and checked.
+   * @param title - Its title, checked.
+   * @returns The page.
+   */
+  const insertPage = async (slug: string, title: string): Promise<Page> => {
+    await writePage(db, { slug, title, isNew: true });
+    return requirePage(slug);
+  };
+
+  /**
+   * Finds a module by id or slug.
+   *
+   * @param idOrSlug - Either.
+   * @returns Its id.
+   * @throws NOT_FOUND.
+   */
+  const requireModuleId = async (idOrSlug: string): Promise<string> => {
+    const column = UUID_PATTERN.test(idOrSlug) ? modules.id : modules.slug;
+    const [module] = await db.select({ id: modules.id }).from(modules).where(eq(column, idOrSlug));
+    if (module === undefined) {
+      throw notFound(`There is no module ${idOrSlug}.`);
+    }
+    return module.id;
+  };
+
+  /**
    * Reads an item that must exist.
    *
    * @param id - The item.
@@ -131,7 +260,7 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
     });
   };
 
-  return {
+  const service: PageService = {
     list: async () => {
       await ensureHome();
       const rows = await db.select().from(pages).orderBy(asc(pages.position), asc(pages.title));
@@ -142,20 +271,24 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
     find: readPage,
 
     add: async (title) => {
-      const clean = title.trim();
-      const isValid = clean !== '' && clean.length <= MAX_TITLE_CHARS;
-      if (isValid === false) {
-        throw badInput(`A page's title is 1–${MAX_TITLE_CHARS} characters.`);
-      }
+      const clean = cleanTitle(title);
       await ensureHome();
       const existing = await db.select({ slug: pages.slug }).from(pages);
       const taken = new Set(existing.map((row) => row.slug));
-      const base = slugOf(clean);
-      let slug = base;
-      for (let suffix = 2; taken.has(slug); suffix++) {
-        slug = `${base}-${suffix}`;
+      return insertPage(freeSlug(slugOf(clean, 'page', MAX_SLUG_CHARS), taken, MAX_SLUG_CHARS), clean);
+    },
+
+    save: async (input) => {
+      const title = cleanTitle(input.title);
+      if (input.slug === undefined) {
+        return service.add(title);
       }
-      await db.insert(pages).values({ slug, title: clean, position: existing.length });
+      const slug = checkSlug(input.slug);
+      const existing = await readPage(slug);
+      if (existing === null) {
+        return insertPage(slug, title);
+      }
+      await writePage(db, { slug, title, isNew: false });
       return requirePage(slug);
     },
 
@@ -163,24 +296,15 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
       if (slug === HOME_SLUG) {
         throw badInput("Home can't be deleted.");
       }
-      const deleted = await db.delete(pages).where(eq(pages.slug, slug)).returning();
-      return deleted.length > 0;
+      return db.transaction((tx) => removePage(tx, slug));
     },
 
     addItem: async (input) => {
       const page = await requirePage(input.pageSlug);
-      const isModuleId = UUID_PATTERN.test(input.moduleId);
-      const [module] = isModuleId ? await db.select().from(modules).where(eq(modules.id, input.moduleId)) : [];
-      if (module === undefined) {
-        throw notFound(`There is no module ${input.moduleId}.`);
-      }
-      await db.insert(items).values({
-        pageSlug: page.slug,
-        moduleId: module.id,
-        position: page.items.length,
-        columnSpan: checkSpan(input.columnSpan ?? settings.newItemColumns),
-        fullWidth: input.fullWidth ?? false,
-      });
+      const moduleId = await requireModuleId(input.moduleId);
+      const columnSpan = checkSpan(input.columnSpan ?? settings.newItemColumns);
+      const item = { moduleId, columnSpan, fullWidth: input.fullWidth ?? false };
+      await insertItems(db, page.slug, [item], page.items.length);
       return requirePage(page.slug);
     },
 
@@ -218,4 +342,5 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
       return requirePage(row.pageSlug);
     },
   };
+  return service;
 }

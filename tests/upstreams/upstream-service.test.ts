@@ -69,6 +69,17 @@ describe('upstreams', () => {
     await expect(adding).rejects.not.toThrow(/nope/);
   });
 
+  it('saves by name: a repeat save updates the upstream instead of adding another', async () => {
+    const added = await service.save({ name: 'saved', url: FIXTURE_URL, headers: shopHeaders });
+    expect(added.schema).not.toBeNull();
+    const again = await service.save({ name: 'saved', url: FIXTURE_URL, headers: shopHeaders });
+    expect(again.id).toBe(added.id);
+    const moved = await service.save({ name: ' saved ', url: 'http://moved.test/graphql', headers: [] });
+    expect(moved).toMatchObject({ id: added.id, url: 'http://moved.test/graphql', headers: [] });
+    const named = (await service.list()).filter((upstream) => upstream.name === 'saved');
+    expect(named).toHaveLength(1);
+  });
+
   it('deletes an upstream', async () => {
     const upstream = await service.find('locked');
     expect(await service.remove(upstream?.id ?? '')).toBe(true);

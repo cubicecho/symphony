@@ -1,0 +1,989 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "7e59c71b-2cba-4818-b002-3394aad5fd6a",
+  "prevIds": [
+    "8aac97e6-849e-45af-ad4a-5f83ee26bbdc"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "packages"
+      ],
+      "writes": [
+        "s|tbl|public.packages",
+        "n|tbl|public.packages",
+        "e|tbl|public.packages",
+        "n|rel|public.packages",
+        "n|type|public.packages",
+        "n|rel|public.packages_pkey",
+        "n|rel|public.packages_name_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "concepts",
+        "package_id"
+      ],
+      "writes": [
+        "s|col|public.concepts.package_id",
+        "n|col|public.concepts.package_id",
+        "e|col|public.concepts.package_id"
+      ],
+      "reads": [
+        "n|tbl|public.concepts",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "concepts",
+        "package_key"
+      ],
+      "writes": [
+        "s|col|public.concepts.package_key",
+        "n|col|public.concepts.package_key",
+        "e|col|public.concepts.package_key"
+      ],
+      "reads": [
+        "n|tbl|public.concepts",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "graphs",
+        "package_id"
+      ],
+      "writes": [
+        "s|col|public.graphs.package_id",
+        "n|col|public.graphs.package_id",
+        "e|col|public.graphs.package_id"
+      ],
+      "reads": [
+        "n|tbl|public.graphs",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "graphs",
+        "package_key"
+      ],
+      "writes": [
+        "s|col|public.graphs.package_key",
+        "n|col|public.graphs.package_key",
+        "e|col|public.graphs.package_key"
+      ],
+      "reads": [
+        "n|tbl|public.graphs",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "module_upstreams",
+        "alias"
+      ],
+      "writes": [
+        "s|col|public.module_upstreams.alias",
+        "n|col|public.module_upstreams.alias",
+        "e|col|public.module_upstreams.alias"
+      ],
+      "reads": [
+        "n|tbl|public.module_upstreams",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "modules",
+        "slug"
+      ],
+      "writes": [
+        "s|col|public.modules.slug",
+        "n|col|public.modules.slug",
+        "e|col|public.modules.slug"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "modules",
+        "package_id"
+      ],
+      "writes": [
+        "s|col|public.modules.package_id",
+        "n|col|public.modules.package_id",
+        "e|col|public.modules.package_id"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "modules",
+        "package_key"
+      ],
+      "writes": [
+        "s|col|public.modules.package_key",
+        "n|col|public.modules.package_key",
+        "e|col|public.modules.package_key"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "modules",
+        "package_source_hash"
+      ],
+      "writes": [
+        "s|col|public.modules.package_source_hash",
+        "n|col|public.modules.package_source_hash",
+        "e|col|public.modules.package_source_hash"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "pages",
+        "package_id"
+      ],
+      "writes": [
+        "s|col|public.pages.package_id",
+        "n|col|public.pages.package_id",
+        "e|col|public.pages.package_id"
+      ],
+      "reads": [
+        "n|tbl|public.pages",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "pages",
+        "package_key"
+      ],
+      "writes": [
+        "s|col|public.pages.package_key",
+        "n|col|public.pages.package_key",
+        "e|col|public.pages.package_key"
+      ],
+      "reads": [
+        "n|tbl|public.pages",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "concepts"
+      ],
+      "writes": [
+        "s|uq|public.concepts.uq_concepts_package_key",
+        "n|uq|public.concepts.uq_concepts_package_key",
+        "e|uq|public.concepts.uq_concepts_package_key",
+        "n|con|public.concepts.uq_concepts_package_key",
+        "n|rel|public.uq_concepts_package_key"
+      ],
+      "reads": [
+        "n|tbl|public.concepts",
+        "n|sch|public",
+        "n|col|public.concepts.package_id",
+        "n|col|public.concepts.package_key"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "graphs"
+      ],
+      "writes": [
+        "s|uq|public.graphs.uq_graphs_package_key",
+        "n|uq|public.graphs.uq_graphs_package_key",
+        "e|uq|public.graphs.uq_graphs_package_key",
+        "n|con|public.graphs.uq_graphs_package_key",
+        "n|rel|public.uq_graphs_package_key"
+      ],
+      "reads": [
+        "n|tbl|public.graphs",
+        "n|sch|public",
+        "n|col|public.graphs.package_id",
+        "n|col|public.graphs.package_key"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "module_upstreams"
+      ],
+      "writes": [
+        "s|uq|public.module_upstreams.uq_module_upstreams_alias",
+        "n|uq|public.module_upstreams.uq_module_upstreams_alias",
+        "e|uq|public.module_upstreams.uq_module_upstreams_alias",
+        "n|con|public.module_upstreams.uq_module_upstreams_alias",
+        "n|rel|public.uq_module_upstreams_alias"
+      ],
+      "reads": [
+        "n|tbl|public.module_upstreams",
+        "n|sch|public",
+        "n|col|public.module_upstreams.module_id",
+        "n|col|public.module_upstreams.alias"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "modules"
+      ],
+      "writes": [
+        "s|uq|public.modules.uq_modules_package_key",
+        "n|uq|public.modules.uq_modules_package_key",
+        "e|uq|public.modules.uq_modules_package_key",
+        "n|con|public.modules.uq_modules_package_key",
+        "n|rel|public.uq_modules_package_key"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public",
+        "n|col|public.modules.package_id",
+        "n|col|public.modules.package_key"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "modules"
+      ],
+      "writes": [
+        "s|uq|public.modules.modules_slug_key",
+        "n|uq|public.modules.modules_slug_key",
+        "e|uq|public.modules.modules_slug_key",
+        "n|con|public.modules.modules_slug_key",
+        "n|rel|public.modules_slug_key"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public",
+        "n|col|public.modules.slug"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "pages"
+      ],
+      "writes": [
+        "s|uq|public.pages.uq_pages_package_key",
+        "n|uq|public.pages.uq_pages_package_key",
+        "e|uq|public.pages.uq_pages_package_key",
+        "n|con|public.pages.uq_pages_package_key",
+        "n|rel|public.uq_pages_package_key"
+      ],
+      "reads": [
+        "n|tbl|public.pages",
+        "n|sch|public",
+        "n|col|public.pages.package_id",
+        "n|col|public.pages.package_key"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "concepts"
+      ],
+      "writes": [
+        "s|fk|public.concepts.concepts_package_id_packages_id_fkey",
+        "n|fk|public.concepts.concepts_package_id_packages_id_fkey",
+        "e|fk|public.concepts.concepts_package_id_packages_id_fkey",
+        "n|con|public.concepts.concepts_package_id_packages_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.concepts",
+        "n|sch|public",
+        "n|tbl|public.packages",
+        "n|sch|public",
+        "n|col|public.concepts.package_id",
+        "n|col|public.packages.id",
+        "e|uniqueness|public.packages.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "graphs"
+      ],
+      "writes": [
+        "s|fk|public.graphs.graphs_package_id_packages_id_fkey",
+        "n|fk|public.graphs.graphs_package_id_packages_id_fkey",
+        "e|fk|public.graphs.graphs_package_id_packages_id_fkey",
+        "n|con|public.graphs.graphs_package_id_packages_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.graphs",
+        "n|sch|public",
+        "n|tbl|public.packages",
+        "n|sch|public",
+        "n|col|public.graphs.package_id",
+        "n|col|public.packages.id",
+        "e|uniqueness|public.packages.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "modules"
+      ],
+      "writes": [
+        "s|fk|public.modules.modules_package_id_packages_id_fkey",
+        "n|fk|public.modules.modules_package_id_packages_id_fkey",
+        "e|fk|public.modules.modules_package_id_packages_id_fkey",
+        "n|con|public.modules.modules_package_id_packages_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.modules",
+        "n|sch|public",
+        "n|tbl|public.packages",
+        "n|sch|public",
+        "n|col|public.modules.package_id",
+        "n|col|public.packages.id",
+        "e|uniqueness|public.packages.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "pages"
+      ],
+      "writes": [
+        "s|fk|public.pages.pages_package_id_packages_id_fkey",
+        "n|fk|public.pages.pages_package_id_packages_id_fkey",
+        "e|fk|public.pages.pages_package_id_packages_id_fkey",
+        "n|con|public.pages.pages_package_id_packages_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.pages",
+        "n|sch|public",
+        "n|tbl|public.packages",
+        "n|sch|public",
+        "n|col|public.pages.package_id",
+        "n|col|public.packages.id",
+        "e|uniqueness|public.packages.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "packages",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "concepts",
+        "name": "package_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "concepts",
+        "name": "package_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "graphs",
+        "name": "package_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "graphs",
+        "name": "package_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "module_upstreams",
+        "name": "alias",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "modules",
+        "name": "slug",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "modules",
+        "name": "package_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "modules",
+        "name": "package_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "modules",
+        "name": "package_source_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "version",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "ref",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "commit",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "manifest",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "bindings",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pages",
+        "name": "package_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pages",
+        "name": "package_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "concepts",
+        "name": "concepts_package_id_packages_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "package_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "packages",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "graphs",
+        "name": "graphs_package_id_packages_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "package_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "packages",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "modules",
+        "name": "modules_package_id_packages_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "package_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "packages",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pages",
+        "name": "pages_package_id_packages_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "package_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "packages",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "packages_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "concepts",
+        "name": "uq_concepts_package_key",
+        "nameExplicit": true,
+        "columns": [
+          "package_id",
+          "package_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "graphs",
+        "name": "uq_graphs_package_key",
+        "nameExplicit": true,
+        "columns": [
+          "package_id",
+          "package_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "module_upstreams",
+        "name": "uq_module_upstreams_alias",
+        "nameExplicit": true,
+        "columns": [
+          "module_id",
+          "alias"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "modules",
+        "name": "uq_modules_package_key",
+        "nameExplicit": true,
+        "columns": [
+          "package_id",
+          "package_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pages",
+        "name": "uq_pages_package_key",
+        "nameExplicit": true,
+        "columns": [
+          "package_id",
+          "package_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "modules",
+        "name": "modules_slug_key",
+        "nameExplicit": false,
+        "columns": [
+          "slug"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "packages",
+        "name": "packages_name_key",
+        "nameExplicit": false,
+        "columns": [
+          "name"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

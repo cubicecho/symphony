@@ -15,9 +15,14 @@ beforeAll(async () => {
     .insert(upstreams)
     .values({ name: 'shop', url: 'http://x.test/graphql' })
     .returning();
-  const [module] = await opened.db.insert(modules).values({ name: 'Orders', source: 'x', status: 'READY' }).returning();
+  const [module] = await opened.db
+    .insert(modules)
+    .values({ slug: 'orders', name: 'Orders', source: 'x', status: 'READY' })
+    .returning();
   moduleId = module?.id ?? '';
-  await opened.db.insert(moduleUpstreams).values({ moduleId, upstreamId: upstream?.id ?? '', position: 0 });
+  await opened.db
+    .insert(moduleUpstreams)
+    .values({ moduleId, upstreamId: upstream?.id ?? '', position: 0, alias: 'shop' });
 });
 afterAll(() => opened.close());
 
@@ -48,6 +53,31 @@ describe('pages', () => {
     );
     const removed = await pages.removeItem(second?.id ?? '');
     expect(removed.items).toHaveLength(1);
+  });
+
+  it('saves a page by slug: a repeat save retitles it instead of adding another', async () => {
+    const added = await pages.save({ slug: 'sales', title: 'Sales' });
+    expect(added).toMatchObject({ slug: 'sales', title: 'Sales', items: [] });
+    const retitled = await pages.save({ slug: 'sales', title: 'Sales overview' });
+    expect(retitled).toMatchObject({ slug: 'sales', title: 'Sales overview' });
+    const all = await pages.list();
+    expect(all.filter((page) => page.slug.startsWith('sales'))).toHaveLength(1);
+  });
+
+  it('retitles Home by its slug, and saves without a slug as add does', async () => {
+    expect(await pages.save({ slug: HOME_SLUG, title: 'Start' })).toMatchObject({ slug: HOME_SLUG, title: 'Start' });
+    expect((await pages.save({ title: 'Sales' })).slug).toBe('sales-2');
+  });
+
+  it('refuses a slug that is not one', async () => {
+    await expect(pages.save({ slug: 'Not A Slug', title: 'X' })).rejects.toThrow(/slug/);
+    await expect(pages.save({ slug: 'trailing-', title: 'X' })).rejects.toThrow(/slug/);
+  });
+
+  it('places a module by its slug', async () => {
+    const page = await pages.addItem({ pageSlug: 'sales', moduleId: 'orders' });
+    expect(page.items.map((item) => item.moduleId)).toEqual([moduleId]);
+    await expect(pages.addItem({ pageSlug: 'sales', moduleId: 'nope' })).rejects.toThrow(/no module nope/);
   });
 
   it("won't delete Home", async () => {

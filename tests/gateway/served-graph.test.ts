@@ -49,6 +49,7 @@ function createWorld(upstreams: Upstream[]) {
     find: unused,
     add: unused,
     update: unused,
+    save: unused,
     remove: unused,
     refresh: unused,
     subscribe: unused,

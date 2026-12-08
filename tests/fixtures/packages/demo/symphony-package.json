@@ -1,0 +1,38 @@
+{
+  "name": "demo",
+  "version": "0.1.0",
+  "description": "A shop's orders and its teams, for the package tests.",
+  "slots": {
+    "shop": {
+      "description": "The shop's orders.",
+      "requires": ["Query.orders", "Mutation.shipOrder"],
+      "suggest": { "name": "shop", "url": "http://fixture.test/graphql", "headers": ["Authorization"] }
+    },
+    "directory": { "requires": ["Query.team"] },
+    "billing": { "requires": ["Query.account"] }
+  },
+  "graphs": [{ "key": "teams", "slots": ["directory", "billing"] }],
+  "concepts": [{ "key": "team", "graph": "teams", "file": "concepts/team.json" }],
+  "modules": [
+    {
+      "key": "orders",
+      "file": "modules/orders.tsx",
+      "name": "Recent orders",
+      "description": "The newest orders.",
+      "upstreams": ["shop"]
+    },
+    {
+      "key": "team-card",
+      "file": "modules/team-card.tsx",
+      "name": "Team card",
+      "upstreams": ["directory", "billing"]
+    }
+  ],
+  "pages": [
+    {
+      "key": "main",
+      "title": "Demo",
+      "items": [{ "module": "orders", "columnSpan": 2 }, { "module": "team-card", "fullWidth": true }]
+    }
+  ]
+}

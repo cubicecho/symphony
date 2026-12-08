@@ -1,0 +1,6 @@
+query ServerStatus {
+  serverStatus {
+    secretsAvailable
+    secretKeyMinChars
+  }
+}

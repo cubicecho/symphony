@@ -10,6 +10,9 @@ import type { FieldConflict } from '../gateway/field-conflicts.ts';
 import type { Source } from '../gateway/sources.ts';
 import type { EffectiveWiring, WiringProblem } from '../gateway/wiring.ts';
 import type { CompileResult } from '../modules/compile-result.ts';
+import type { ExportedPackage, ExportInput } from '../packages/export.ts';
+import type { Manifest } from '../packages/manifest.ts';
+import type { PackagePlan } from '../packages/plan.ts';
 
 /** An upstream's cached schema. */
 export interface CachedSchema {
@@ -134,6 +137,15 @@ export interface UpstreamService {
    * @throws NOT_FOUND, BAD_USER_INPUT.
    */
   update(id: string, input: UpstreamInput): Promise<Upstream>;
+  /**
+   * Adds the upstream with this name, or updates the one that has it, so saving the same input again changes nothing.
+   * Headers follow `update`'s rules: a secret left blank keeps the stored one.
+   *
+   * @param input - Name, URL and headers; the name says which upstream.
+   * @returns The upstream. A new one is introspected, as `add` does; an updated one keeps its schema until a refresh.
+   * @throws BAD_USER_INPUT, as `add` and `update` do.
+   */
+  save(input: UpstreamInput): Promise<Upstream>;
   /** Deletes an upstream with its schema and modules. @returns False when there was no such upstream. */
   remove(id: string): Promise<boolean>;
   /**
@@ -200,13 +212,28 @@ export const ModuleStatus = {
 } as const;
 export type ModuleStatus = (typeof ModuleStatus)[keyof typeof ModuleStatus];
 
+/** One upstream a module reads, and what its source calls it. */
+export interface ModuleUpstream {
+  upstreamId: string;
+  /** What `gql.from('<alias>')` in the module's source calls it. Unique within the module. */
+  alias: string;
+}
+
+/**
+ * How a save names one upstream: by id or name, when the source calls it by its name, or with the alias the source
+ * calls it by.
+ */
+export type ModuleUpstreamInput = string | { upstream: string; alias?: string | undefined };
+
 /** A stored module. */
 export interface ModuleRecord {
   id: string;
+  /** Lower-case words joined by dashes; unique. A save without an id finds the module by it. */
+  slug: string;
   name: string;
   description: string;
-  /** The ids of the upstreams it reads, in order: the first is the default, which a plain `gql` document goes to. */
-  upstreamIds: string[];
+  /** The upstreams it reads, in order: the first is the default, which a plain `gql` document goes to. */
+  upstreams: ModuleUpstream[];
   source: string;
   compiled: string | null;
   status: ModuleStatus;
@@ -217,12 +244,17 @@ export interface ModuleRecord {
 
 /** What saving a module takes. */
 export interface SaveModuleInput {
-  /** Left out to create one. */
+  /** The module to update. Left out, the slug finds it, or a new one is made. */
   id?: string;
+  /**
+   * The module's slug. Without an id, the module with this slug is updated, or one is made with it. With an id, it
+   * must be that module's slug. Left out of a new module, it is made from the name.
+   */
+  slug?: string;
   name: string;
   description?: string;
-  /** The upstreams it reads, by id or name, in order: the first is the default. At least one, none twice. */
-  upstreams: string[];
+  /** The upstreams it reads, in order: the first is the default. At least one, none twice, no alias twice. */
+  upstreams: ModuleUpstreamInput[];
   source: string;
 }
 
@@ -239,8 +271,8 @@ export interface ModuleService {
   /**
    * Compiles and stores a module. A source that fails to compile is stored too, with its errors and no code.
    *
-   * @throws NOT_FOUND for an unknown id or upstream, BAD_USER_INPUT for an empty name, no upstreams, one listed twice,
-   * or a source over the limit.
+   * @throws NOT_FOUND for an unknown id or upstream, BAD_USER_INPUT for an empty name, a bad slug or one that is not
+   * the id's, no upstreams, one listed twice, a bad or repeated alias, or a source over the limit.
    */
   save(input: SaveModuleInput): Promise<SavedModule>;
   /** @returns False when there was no such module. */
@@ -248,14 +280,14 @@ export interface ModuleService {
   /**
    * Compiles a source without storing it, against its upstreams' schemas.
    *
-   * @param upstreams - By id or name, in order: the first is the default.
+   * @param upstreams - By id or name, with their aliases, in order: the first is the default.
    * @param source - The TSX.
    * @throws As `save` does for the upstreams and the source.
    */
-  check(upstreams: string[], source: string): Promise<CompileResult>;
+  check(upstreams: ModuleUpstreamInput[], source: string): Promise<CompileResult>;
   /**
    * Compiles every module that reads an upstream (in any position) again against its upstreams' schemas as they are
-   * now, storing the ones whose status or errors changed. Each of those goes up a version, since its compiled code may
+   * now, under the aliases it was saved with, storing the ones whose status or errors changed. Each of those goes up a version, since its compiled code may
    * have changed with it.
    *
    * @param upstream - The upstream's id or name.
@@ -279,6 +311,23 @@ export interface Page {
   items: PageItem[];
 }
 
+/** What saving a page takes. */
+export interface SavePageInput {
+  /** Lower-case letters and digits joined by dashes. Left out, the slug is made from the title. */
+  slug?: string;
+  title: string;
+}
+
+/** What placing a module on a page takes. */
+export interface AddItemInput {
+  pageSlug: string;
+  /** The module's id or slug. */
+  moduleId: string;
+  /** Left out: the layout's width for a new item. */
+  columnSpan?: number;
+  fullWidth?: boolean;
+}
+
 /** The slug of the page every instance has. */
 export const HOME_SLUG = 'home';
 
@@ -288,9 +337,18 @@ export interface PageService {
   list(): Promise<Page[]>;
   find(slug: string): Promise<Page | null>;
   add(title: string): Promise<Page>;
+  /**
+   * Adds or retitles the page with a slug, so saving the same input again changes nothing.
+   *
+   * @param input - The title, and the slug. Without a slug it adds a page, as `add` does.
+   * @returns The page.
+   * @throws BAD_USER_INPUT for a bad title or slug.
+   */
+  save(input: SavePageInput): Promise<Page>;
   /** @throws BAD_USER_INPUT for Home. @returns False when there was no such page. */
   remove(slug: string): Promise<boolean>;
-  addItem(input: { pageSlug: string; moduleId: string; columnSpan?: number; fullWidth?: boolean }): Promise<Page>;
+  /** Places a module last on a page. @throws NOT_FOUND for an unknown page or module, BAD_USER_INPUT for a bad width. */
+  addItem(input: AddItemInput): Promise<Page>;
   updateItem(input: { id: string; columnSpan: number; fullWidth: boolean }): Promise<Page>;
   moveItem(id: string, offset: number): Promise<Page>;
   removeItem(id: string): Promise<Page>;
@@ -376,6 +434,14 @@ export interface GraphService {
   add(input: GraphInput): Promise<Graph>;
   /** Replaces a graph's name and upstreams. @throws As `add`, and NOT_FOUND. */
   update(id: string, input: GraphInput): Promise<Graph>;
+  /**
+   * Adds the graph with this name, or replaces the upstreams of the one that has it.
+   *
+   * @param input - The name, which says which graph, and its upstreams by id or name.
+   * @returns The graph.
+   * @throws As `add`.
+   */
+  save(input: GraphInput): Promise<Graph>;
   /**
    * Deletes a graph with its concepts, proposals and wiring. Its upstreams stay.
    *
@@ -706,6 +772,92 @@ export interface LanUpstreamService {
   add(input: AddDiscoveredUpstreamInput): Promise<Upstream>;
 }
 
+/** An installed package. */
+export interface PackageRecord {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  /** Where it was installed from, as given. */
+  source: string;
+  /** The ref asked for; null for a local directory. */
+  ref: string | null;
+  /** The commit it resolved to; null for a local directory. */
+  commit: string | null;
+  manifest: Manifest;
+  /** Each slot's bound upstream id, by slot key. */
+  bindings: Record<string, string>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** The package a row is written for. Only a package install passes one; any other write leaves a row's owner as it is. */
+export interface PackageOwner {
+  /** The package's id. */
+  packageId: string;
+  /** The row's key in the package's manifest. */
+  packageKey: string;
+}
+
+/** What planning or installing a package takes. */
+export interface PackageSourceInput {
+  /** `file:<dir>`, a github.com URL or `github:<owner>/<repo>[/<path>]@<ref>`; to plan, also an installed package's name. */
+  source: string;
+  /** A branch, tag or commit, over any the source names. */
+  ref?: string | null;
+  /** Slot key to an upstream id or name. A slot left out keeps its binding, or binds to an upstream its suggestion names. */
+  bindings?: Readonly<Record<string, string>>;
+}
+
+/** What an install or update did. */
+export interface AppliedPackage {
+  package: PackageRecord;
+  /** The plan it applied. */
+  plan: PackagePlan;
+}
+
+/** Installs, updates and removes packages, and exports what was built here as one. */
+export interface PackageService {
+  /** Every installed package, by name. */
+  list(): Promise<PackageRecord[]>;
+  find(name: string): Promise<PackageRecord | null>;
+  /**
+   * Fetches a package and works out what installing it would do, without writing anything.
+   *
+   * @throws BAD_USER_INPUT for a bad source or package, UPSTREAM_FAILED when GitHub can't be reached.
+   */
+  plan(input: PackageSourceInput): Promise<PackagePlan>;
+  /**
+   * Installs a package, or updates the installed one with its name.
+   *
+   * @throws As `plan`, and BAD_USER_INPUT with `extensions.problems` (string[]) when the plan has problems.
+   */
+  install(input: PackageSourceInput): Promise<AppliedPackage>;
+  /**
+   * Updates an installed package from where it was installed, at its ref or a new one.
+   *
+   * @throws NOT_FOUND, and as `install`.
+   */
+  update(input: {
+    name: string;
+    ref?: string | null;
+    bindings?: Readonly<Record<string, string>>;
+  }): Promise<AppliedPackage>;
+  /**
+   * Removes a package and everything it made.
+   *
+   * @returns False when there was no such package.
+   * @throws CONFLICT while modules from outside it are written against one of its graphs.
+   */
+  uninstall(name: string): Promise<boolean>;
+  /**
+   * Exports modules, concepts and pages as a package.
+   *
+   * @throws NOT_FOUND, BAD_USER_INPUT.
+   */
+  export(input: ExportInput): Promise<ExportedPackage>;
+}
+
 export interface Services {
   upstreams: UpstreamService;
   lanUpstreams: LanUpstreamService;
@@ -717,4 +869,5 @@ export interface Services {
   conceptProposals: ConceptProposalService;
   wiring: WiringService;
   unified: UnifiedService;
+  packages: PackageService;
 }

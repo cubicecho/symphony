@@ -1,5 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
+import type { ModuleUpstreamInput } from '@/__generated__/graphql';
 import { ComboboxField, InputField, SelectField, TextareaField, useAppForm } from '@/components/app-form';
 import { CardLayout } from '@/components/card-layout';
 import { EmptyState } from '@/components/empty-state';
@@ -39,19 +40,25 @@ interface ModuleDraft {
   description: string;
   /** The default upstream: plain `gql` documents go to it. */
   upstreamId: string;
-  /** The other upstreams, in the order chosen: `gql.from('<name>')` documents go to them. */
+  /** The other upstreams, in the order chosen: `gql.from('<alias>')` documents go to them. */
   otherUpstreamIds: string[];
   source: string;
 }
 
 /**
- * Puts a module's upstreams in the order the server takes them.
+ * Puts a module's upstreams in the order the server takes them, each keeping the alias it was saved with.
  *
  * @param draft - The form's values.
- * @returns The default first, then the others, without it.
+ * @param saved - The module as last saved, whose aliases are kept; undefined for a new one.
+ * @returns The default first, then the others, without it. An upstream not saved before is called by its name.
  */
-function upstreamIdsOf(draft: Pick<ModuleDraft, 'upstreamId' | 'otherUpstreamIds'>): string[] {
-  return [draft.upstreamId, ...draft.otherUpstreamIds.filter((id) => id !== draft.upstreamId)];
+function upstreamsOf(
+  draft: Pick<ModuleDraft, 'upstreamId' | 'otherUpstreamIds'>,
+  saved: ModuleDetail | undefined,
+): ModuleUpstreamInput[] {
+  const aliases = new Map(saved?.aliases.map(({ alias, upstream }) => [upstream.id, alias]));
+  const ids = [draft.upstreamId, ...draft.otherUpstreamIds.filter((id) => id !== draft.upstreamId)];
+  return ids.map((id) => ({ upstream: id, alias: aliases.get(id) ?? null }));
 }
 
 /**
@@ -102,7 +109,7 @@ export function ModuleEditor({ module }: ModuleEditorProps) {
           ...(isEdit ? { id: module.id } : {}),
           name: value.name.trim(),
           description: value.description.trim(),
-          upstreamIds: upstreamIdsOf(value),
+          upstreams: upstreamsOf(value, module),
           source: value.source,
         });
         if (isEdit === false) {

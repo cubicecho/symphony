@@ -5,9 +5,18 @@ import { Bot } from '@/components/ui/icons';
 /** The path the server's MCP door is at. */
 const MCP_PATH = '/mcp';
 
+/**
+ * Where agents reach this Symphony over MCP: the web app and the MCP door share an origin.
+ *
+ * @returns The full URL.
+ */
+export function mcpUrl(): string {
+  return `${window.location.origin}${MCP_PATH}`;
+}
+
 /** Tells people that agents can write modules too, and where to point them. */
 export function McpNote() {
-  const url = `${window.location.origin}${MCP_PATH}`;
+  const url = mcpUrl();
   return (
     <Alert
       variant="info"

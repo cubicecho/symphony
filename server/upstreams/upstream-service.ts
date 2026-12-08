@@ -16,7 +16,7 @@ import {
   printSchema,
   validate,
 } from 'graphql';
-import { UUID_PATTERN } from '../core/consts.ts';
+import { MAX_UPSTREAM_NAME_CHARS, UPSTREAM_NAME_PATTERN, UUID_PATTERN } from '../core/consts.ts';
 import { UPSTREAM_DEFAULTS, type UpstreamSettings } from '../core/defaults.ts';
 import { ErrorCode, upstreamFailed } from '../core/errors.ts';
 import type { EventFeed } from '../core/events.ts';
@@ -47,9 +47,6 @@ import { EVENT_STREAM, readServerSentEvents, SseEvent } from './sse.ts';
 
 /** A header name as HTTP allows it. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** Names are short labels an agent types. */
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/;
-const MAX_NAME_CHARS = 60;
 const ALLOWED_PROTOCOLS = ['http:', 'https:'];
 /** How much of a non-JSON answer an error quotes, so the reader can tell an HTML error page from a proxy's. */
 const NOT_JSON_PREVIEW_CHARS = 200;
@@ -232,10 +229,10 @@ function cleanInput(
   envPrefix: string,
 ): CleanInput {
   const name = input.name.trim();
-  const isNameValid = NAME_PATTERN.test(name) && name.length <= MAX_NAME_CHARS;
+  const isNameValid = UPSTREAM_NAME_PATTERN.test(name) && name.length <= MAX_UPSTREAM_NAME_CHARS;
   if (isNameValid === false) {
     throw badInput(
-      `An upstream's name is 1–${MAX_NAME_CHARS} letters, digits, spaces, dots, dashes or underscores, starting with a letter or digit.`,
+      `An upstream's name is 1–${MAX_UPSTREAM_NAME_CHARS} letters, digits, spaces, dots, dashes or underscores, starting with a letter or digit.`,
     );
   }
   if (name === CONCEPT_SOURCE_NAME) {
@@ -776,7 +773,7 @@ export function createUpstreamService(
     return { isOpen: true, events: followResults(row.name, response.body, options, secrets.redact) };
   };
 
-  return {
+  const service: UpstreamService = {
     list: async () => {
       const rows = await db.select().from(upstreams).orderBy(upstreams.name);
       return Promise.all(rows.map(toUpstream));
@@ -831,6 +828,14 @@ export function createUpstreamService(
         throw error;
       }
       return announce(UpstreamChange.Updated, updated, existing.name);
+    },
+
+    save: async (input) => {
+      const [existing] = await db
+        .select({ id: upstreams.id })
+        .from(upstreams)
+        .where(eq(upstreams.name, input.name.trim()));
+      return existing === undefined ? service.add(input) : service.update(existing.id, input);
     },
 
     remove: async (id) => {
@@ -893,6 +898,7 @@ export function createUpstreamService(
       }
     },
   };
+  return service;
 
   /**
    * Fetches one upstream's schema and stores it.

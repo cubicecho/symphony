@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { onFormSubmit } from '@/core/forms';
 import { messageOf } from '@/lib/error-message';
+import { SecretKeyAlert } from './secret-key-alert.tsx';
+import type { UpstreamPrefill } from './upstream-prefill.ts';
 import {
   type DiscoveredUpstream,
   type Upstream,
@@ -45,6 +47,10 @@ interface UpstreamDialogProps {
   upstream?: Upstream | undefined;
   /** An API found on the LAN to add. Its address is the one it advertises, and can't be changed here. */
   discovered?: DiscoveredUpstream | undefined;
+  /** What a new upstream's form opens with, such as a package slot's suggestion. Ignored when editing. */
+  prefill?: UpstreamPrefill | undefined;
+  /** Told the upstream once it is saved, before the dialog closes. */
+  onSaved?: ((saved: Upstream) => void) | undefined;
 }
 
 /** One header row as the form holds it. */
@@ -188,9 +194,23 @@ function blankHeader(name = ''): HeaderDraft {
  *
  * @param upstream - The upstream being edited, if any.
  * @param discovered - The found API being added, if any.
+ * @param prefill - The values a new upstream opens with, if any.
  * @returns The draft.
  */
-function draftOf(upstream: Upstream | undefined, discovered: DiscoveredUpstream | undefined): UpstreamDraft {
+function draftOf(
+  upstream: Upstream | undefined,
+  discovered: DiscoveredUpstream | undefined,
+  prefill: UpstreamPrefill | undefined,
+): UpstreamDraft {
+  if (prefill !== undefined && upstream === undefined && discovered === undefined) {
+    return {
+      name: prefill.name,
+      kind: prefill.kind,
+      url: prefill.url,
+      specUrl: '',
+      headers: prefill.headers.map((name) => ({ ...blankHeader(name), secret: true })),
+    };
+  }
   if (discovered) {
     return {
       name: suggestedName(discovered),
@@ -243,7 +263,7 @@ function headingOf(
 }
 
 /** Adds an upstream (typed in, or found on the LAN), or changes one's name, address and headers. */
-export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: UpstreamDialogProps) {
+export function UpstreamDialog({ open, onOpenChange, upstream, discovered, prefill, onSaved }: UpstreamDialogProps) {
   const addUpstream = useAddUpstream();
   const addDiscovered = useAddDiscoveredUpstream();
   const updateUpstream = useUpdateUpstream();
@@ -251,7 +271,7 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
   const isEdit = upstream !== undefined;
   const isDiscovered = discovered !== undefined;
 
-  const defaultValues = draftOf(upstream, discovered);
+  const defaultValues = draftOf(upstream, discovered, prefill);
   const heading = headingOf(upstream, discovered);
   const form = useAppForm({
     defaultValues,
@@ -271,13 +291,15 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
         return;
       }
       try {
+        let saved: Upstream;
         if (isDiscovered) {
-          await addDiscovered.mutateAsync({ key: discovered.key, name: fields.name, headers: fields.headers });
+          saved = await addDiscovered.mutateAsync({ key: discovered.key, name: fields.name, headers: fields.headers });
         } else if (isEdit) {
-          await updateUpstream.mutateAsync({ id: upstream.id, ...fields });
+          saved = await updateUpstream.mutateAsync({ id: upstream.id, ...fields });
         } else {
-          await addUpstream.mutateAsync(fields);
+          saved = await addUpstream.mutateAsync(fields);
         }
+        onSaved?.(saved);
         onOpenChange(false);
       } catch (error) {
         setServerError(messageOf(error) ?? 'The upstream was not saved. Try again.');
@@ -287,6 +309,7 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
 
   const kind = useStore(form.store, (state) => state.values.kind);
   const kindText = KIND_TEXT[kind];
+  const hasSecretHeader = useStore(form.store, (state) => state.values.headers.some((header) => header.secret));
   const url = useStore(form.store, (state) => state.values.url);
   const specUrl = useStore(form.store, (state) => state.values.specUrl);
   const hasStoredSecret = useStore(form.store, (state) => state.values.headers.some((header) => header.stored));
@@ -411,6 +434,7 @@ export function UpstreamDialog({ open, onOpenChange, upstream, discovered }: Ups
                     />
                   </div>
                 ))}
+                {hasSecretHeader ? <SecretKeyAlert /> : null}
                 <div>
                   <Button
                     variant="outline"

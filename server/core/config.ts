@@ -134,6 +134,15 @@ export function mcpKey(): string {
 }
 
 /**
+ * The GitHub token packages are fetched with, for private repositories and a higher rate limit.
+ *
+ * @returns `SYMPHONY_GITHUB_TOKEN`, or empty, which fetches without one.
+ */
+export function githubToken(): string {
+  return process.env.SYMPHONY_GITHUB_TOKEN ?? '';
+}
+
+/**
  * Whether the host is announced on the LAN over mDNS.
  *
  * @returns `LAN_ADVERTISE`, or `DISCOVERY_DEFAULTS.lanAdvertise`.

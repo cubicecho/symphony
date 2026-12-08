@@ -9,7 +9,7 @@ export const RUNTIME_SPECIFIER = 'symphony';
 /** The export that marks a GraphQL document. */
 const GQL_EXPORT = 'gql';
 
-/** The method on `gql` that names another of the module's upstreams: `gql.from('billing')`. */
+/** The method on `gql` that names another of the module's upstreams by its alias: `gql.from('billing')`. */
 const FROM_METHOD = 'from';
 
 /** Node keys that hold positions, comments and parser notes, never child nodes worth visiting. */
@@ -31,7 +31,7 @@ export interface GqlTemplate {
   start: SourcePosition;
   /** Offset of the template in the source, for ordering. */
   offset: number;
-  /** The upstream named by `gql.from('<name>')`, or null for a plain `gql`, which goes to the module's default. */
+  /** The alias `gql.from('<alias>')` names its upstream by, or null for a plain `gql`, which goes to the module's default. */
   upstream: string | null;
 }
 
@@ -174,10 +174,10 @@ function isFromCall(node: CallExpression, bindings: RuntimeBindings): boolean {
 }
 
 /**
- * Reads the upstream name a `gql.from` call passes.
+ * Reads the upstream alias a `gql.from` call passes.
  *
  * @param node - The call.
- * @returns The name, or null when the call does not pass exactly one string literal.
+ * @returns The alias, or null when the call does not pass exactly one string literal.
  */
 function fromName(node: CallExpression): string | null {
   const [argument] = node.arguments;
