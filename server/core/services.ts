@@ -134,6 +134,15 @@ export interface UpstreamService {
    * @throws NOT_FOUND, BAD_USER_INPUT.
    */
   update(id: string, input: UpstreamInput): Promise<Upstream>;
+  /**
+   * Adds the upstream with this name, or updates the one that has it, so saving the same input again changes nothing.
+   * Headers follow `update`'s rules: a secret left blank keeps the stored one.
+   *
+   * @param input - Name, URL and headers; the name says which upstream.
+   * @returns The upstream. A new one is introspected, as `add` does; an updated one keeps its schema until a refresh.
+   * @throws BAD_USER_INPUT, as `add` and `update` do.
+   */
+  save(input: UpstreamInput): Promise<Upstream>;
   /** Deletes an upstream with its schema and modules. @returns False when there was no such upstream. */
   remove(id: string): Promise<boolean>;
   /**
@@ -279,6 +288,23 @@ export interface Page {
   items: PageItem[];
 }
 
+/** What saving a page takes. */
+export interface SavePageInput {
+  /** Lower-case letters and digits joined by dashes. Left out, the slug is made from the title. */
+  slug?: string;
+  title: string;
+}
+
+/** What placing a module on a page takes. */
+export interface AddItemInput {
+  pageSlug: string;
+  /** The module's id or slug. */
+  moduleId: string;
+  /** Left out: the layout's width for a new item. */
+  columnSpan?: number;
+  fullWidth?: boolean;
+}
+
 /** The slug of the page every instance has. */
 export const HOME_SLUG = 'home';
 
@@ -288,9 +314,18 @@ export interface PageService {
   list(): Promise<Page[]>;
   find(slug: string): Promise<Page | null>;
   add(title: string): Promise<Page>;
+  /**
+   * Adds or retitles the page with a slug, so saving the same input again changes nothing.
+   *
+   * @param input - The title, and the slug. Without a slug it adds a page, as `add` does.
+   * @returns The page.
+   * @throws BAD_USER_INPUT for a bad title or slug.
+   */
+  save(input: SavePageInput): Promise<Page>;
   /** @throws BAD_USER_INPUT for Home. @returns False when there was no such page. */
   remove(slug: string): Promise<boolean>;
-  addItem(input: { pageSlug: string; moduleId: string; columnSpan?: number; fullWidth?: boolean }): Promise<Page>;
+  /** Places a module last on a page. @throws NOT_FOUND for an unknown page or module, BAD_USER_INPUT for a bad width. */
+  addItem(input: AddItemInput): Promise<Page>;
   updateItem(input: { id: string; columnSpan: number; fullWidth: boolean }): Promise<Page>;
   moveItem(id: string, offset: number): Promise<Page>;
   removeItem(id: string): Promise<Page>;
@@ -376,6 +411,14 @@ export interface GraphService {
   add(input: GraphInput): Promise<Graph>;
   /** Replaces a graph's name and upstreams. @throws As `add`, and NOT_FOUND. */
   update(id: string, input: GraphInput): Promise<Graph>;
+  /**
+   * Adds the graph with this name, or replaces the upstreams of the one that has it.
+   *
+   * @param input - The name, which says which graph, and its upstreams by id or name.
+   * @returns The graph.
+   * @throws As `add`.
+   */
+  save(input: GraphInput): Promise<Graph>;
   /**
    * Deletes a graph with its concepts, proposals and wiring. Its upstreams stay.
    *

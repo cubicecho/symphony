@@ -114,6 +114,7 @@ export function createFakeServices(
     list: unused,
     find: unused,
     add: unused,
+    save: unused,
     remove: unused,
     addItem: unused,
     updateItem: unused,
@@ -136,6 +137,7 @@ export function createFakeServices(
       find,
       add: unused,
       update: unused,
+      save: unused,
       remove: unused,
       refresh: unused,
       subscribe: unused,
@@ -198,6 +200,7 @@ export function createFakeServices(
       },
       add: unused,
       update: unused,
+      save: unused,
       remove: unused,
     },
     concepts: {

@@ -163,6 +163,8 @@ export function buildSchema(): GraphQLSchema {
           const { id, ...input } = args.input;
           return ctx.upstreams.update(id, input);
         },
+        saveUpstream: (_: unknown, args: { input: Parameters<Context['upstreams']['save']>[0] }, ctx: Context) =>
+          ctx.upstreams.save(args.input),
         deleteUpstream: (_: unknown, args: { id: string }, ctx: Context) => ctx.upstreams.remove(args.id),
         refreshSchema: (_: unknown, args: { id: string }, ctx: Context) => ctx.upstreams.refresh(args.id),
         addDiscoveredUpstream: (
@@ -194,6 +196,10 @@ export function buildSchema(): GraphQLSchema {
         },
         deleteModule: (_: unknown, args: { id: string }, ctx: Context) => ctx.modules.remove(args.id),
         addPage: (_: unknown, args: { input: { title: string } }, ctx: Context) => ctx.pages.add(args.input.title),
+        savePage: (_: unknown, args: { input: { slug?: string | null; title: string } }, ctx: Context) => {
+          const { slug, title } = args.input;
+          return ctx.pages.save(slug == null ? { title } : { slug, title });
+        },
         deletePage: (_: unknown, args: { slug: string }, ctx: Context) => ctx.pages.remove(args.slug),
         addItem: (
           _: unknown,
@@ -221,6 +227,8 @@ export function buildSchema(): GraphQLSchema {
           ctx.graphs.add({ name: args.input.name, upstreams: args.input.upstreamIds }),
         updateGraph: (_: unknown, args: { id: string; input: GraphArgs }, ctx: Context) =>
           ctx.graphs.update(args.id, { name: args.input.name, upstreams: args.input.upstreamIds }),
+        saveGraph: (_: unknown, args: { input: { name: string; upstreams: string[] } }, ctx: Context) =>
+          ctx.graphs.save(args.input),
         deleteGraph: (_: unknown, args: { id: string }, ctx: Context) => ctx.graphs.remove(args.id),
         saveConcept: async (_: unknown, args: { definition: unknown; graph?: string | null }, ctx: Context) => {
           const graph = await ctx.graphs.resolve(args.graph ?? undefined);

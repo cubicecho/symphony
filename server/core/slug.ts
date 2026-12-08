@@ -1,5 +1,18 @@
 // Slugs: the lower-case, dash-joined names pages and modules are found by.
 
+/** What `slugOf` makes: lower-case letters and digits, in words joined by single dashes. */
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * Whether a text is a slug, as `slugOf` would make one.
+ *
+ * @param text - What a caller gave as a slug.
+ * @returns True for lower-case letters and digits in words joined by single dashes.
+ */
+export function isSlug(text: string): boolean {
+  return SLUG_PATTERN.test(text);
+}
+
 /**
  * Makes a slug from a title or name.
  *
