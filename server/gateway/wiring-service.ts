@@ -6,7 +6,7 @@
 // kept and not applied. The concept subgraph's override has no row to follow and is only ever cleared by hand.
 
 import { badInput, errorMessage, notFound } from '@cubicecho/server-kit/graphql';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { buildSchema, type GraphQLSchema } from 'graphql';
 import { z } from 'zod';
 import type { Concept } from '../concepts/concept.ts';
@@ -18,6 +18,7 @@ import {
   GraphChange,
   type GraphEvent,
   type GraphScope,
+  type PackageOwner,
   type SourcesChange,
   type Upstream,
   UpstreamChange,
@@ -65,7 +66,7 @@ const wiringOverrideInput = wiringOverrideSchema.extend({ upstream: z.string().m
  * @returns The override, its `upstream` set to the source.
  * @throws BAD_USER_INPUT naming every issue, or when its `upstream` names another source.
  */
-function parseOverride(source: string, value: unknown): WiringOverride {
+export function parseOverride(source: string, value: unknown): WiringOverride {
   const parsed = wiringOverrideInput.safeParse(value);
   if (parsed.success === false) {
     const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || '(override)'}: ${issue.message}`);
@@ -76,6 +77,56 @@ function parseOverride(source: string, value: unknown): WiringOverride {
     throw badInput(`The override names "${parsed.data.upstream}" but is set for "${source}"; leave \`upstream\` out.`);
   }
   return { ...parsed.data, upstream: source };
+}
+
+/** A source's override to write, checked. */
+export interface WiringOverrideWrite {
+  /** The graph, or null for the unified API. */
+  graphId: GraphScope;
+  /** The source's name. */
+  source: string;
+  override: WiringOverride;
+  /** The row to replace, or null. It may be under another source's name, when its slot is bound elsewhere now. */
+  existingId: string | null;
+  /** The package it is written for; left out, the row's owner stays as it is. */
+  owner?: PackageOwner;
+}
+
+/**
+ * Writes a source's override in a scope, replacing the one the source has there. It checks nothing and announces
+ * nothing: the caller checks first, and announces once its transaction has committed.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param write - The override.
+ */
+export async function writeWiringOverride(db: Database, write: WiringOverrideWrite): Promise<void> {
+  const { graphId, source, override, existingId, owner } = write;
+  if (existingId !== null) {
+    await db.delete(wiringOverrides).where(and(eq(wiringOverrides.id, existingId), ne(wiringOverrides.source, source)));
+  }
+  await db
+    .insert(wiringOverrides)
+    .values({ graphId, source, override, ...owner })
+    .onConflictDoUpdate({
+      target: [wiringOverrides.graphId, wiringOverrides.source],
+      set: { override, ...owner, updatedAt: new Date() },
+    });
+}
+
+/**
+ * Removes an override. It checks nothing and announces nothing: the caller announces once its transaction has
+ * committed.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param id - The override's id.
+ * @returns Whether there was one to remove.
+ */
+export async function removeWiringOverride(db: Database, id: string): Promise<boolean> {
+  const removed = await db
+    .delete(wiringOverrides)
+    .where(eq(wiringOverrides.id, id))
+    .returning({ id: wiringOverrides.id });
+  return removed.length > 0;
 }
 
 /**
@@ -244,13 +295,7 @@ export function createWiringService(deps: WiringServiceDeps): WiringService {
     setOverride: async (scope, source, value) => {
       await requireSource(scope, source);
       const override = parseOverride(source, value);
-      await db
-        .insert(wiringOverrides)
-        .values({ graphId: scope, source, override })
-        .onConflictDoUpdate({
-          target: [wiringOverrides.graphId, wiringOverrides.source],
-          set: { override, updatedAt: new Date() },
-        });
+      await writeWiringOverride(db, { graphId: scope, source, override, existingId: null });
       await deps.changes?.emit({ scope, reason: `wiring override for ${source} set` });
       const wiring = await find(scope, source);
       if (wiring === null) {

@@ -1,11 +1,12 @@
 // A package's manifest, `symphony-package.json`: the slots its upstreams are bound to at install, and the graphs,
-// concepts, modules and pages it makes. Reading a package checks the manifest, its cross references and its files
-// together, and reports every problem at once.
+// concepts, wiring overrides, modules and pages it makes. Reading a package checks the manifest, its cross references
+// and its files together, and reports every problem at once.
 import { posix } from 'node:path';
 import { z } from 'zod';
 import { MAX_UPSTREAM_NAME_CHARS, UPSTREAM_NAME_PATTERN } from '../core/consts.ts';
 import { badInputWith } from '../core/errors.ts';
 import { isSlug } from '../core/slug.ts';
+import { wiringOverrideSchema } from '../gateway/wiring.ts';
 
 /** The manifest's file name, at the package's root. */
 export const MANIFEST_FILE = 'symphony-package.json';
@@ -67,6 +68,21 @@ const moduleEntrySchema = z.object({
   upstreams: z.array(z.string()).min(1),
 });
 
+/** What a wiring entry names as its source for the graph's concept subgraph, in place of a slot key. */
+export const CONCEPTS_SOURCE_KEY = 'concepts';
+
+/** A package's wiring override: wiring.ts's, without `upstream`, which the entry's source names. */
+export const packageOverrideSchema = wiringOverrideSchema.omit({ upstream: true }).strict();
+
+const wiringEntrySchema = z.object({
+  /** The graph key it is set in. */
+  graph: z.string(),
+  /** A slot key of the graph, or `concepts` for its concept subgraph. */
+  source: z.string(),
+  /** The override, without `upstream`: the source names it. */
+  override: packageOverrideSchema,
+});
+
 const pageEntrySchema = z.object({
   key: entityKey,
   title: z.string().min(1),
@@ -98,6 +114,7 @@ export const manifestSchema = z.object({
   ),
   graphs: z.array(graphSchema).optional(),
   concepts: z.array(conceptEntrySchema).optional(),
+  wiring: z.array(wiringEntrySchema).optional(),
   modules: z.array(moduleEntrySchema),
   pages: z.array(pageEntrySchema).optional(),
 });
@@ -108,6 +125,17 @@ export type ManifestGraph = z.infer<typeof graphSchema>;
 export type ManifestConcept = z.infer<typeof conceptEntrySchema>;
 export type ManifestModule = z.infer<typeof moduleEntrySchema>;
 export type ManifestPage = z.infer<typeof pageEntrySchema>;
+export type ManifestWiring = z.infer<typeof wiringEntrySchema>;
+
+/**
+ * The key a package's wiring entry is owned by: its graph and source, as the manifest names them.
+ *
+ * @param entry - The entry's graph key and source.
+ * @returns `<graph>/<source>`.
+ */
+export function wiringKey(entry: Pick<ManifestWiring, 'graph' | 'source'>): string {
+  return `${entry.graph}/${entry.source}`;
+}
 
 /** One thing wrong with a package, and where in it. */
 export interface ManifestProblem {
@@ -208,6 +236,29 @@ function crossReferenceProblems(manifest: Manifest, files: PackageFiles): Manife
       problems.push({ path: `concepts.${index}.graph`, message: `There is no graph "${concept.graph}".` });
     }
     checkFile(`concepts.${index}.file`, concept.file);
+  });
+  const wiring = manifest.wiring ?? [];
+  for (const key of repeated(wiring.map(wiringKey))) {
+    problems.push({ path: 'wiring', message: `"${key}" has more than one override; give each source one.` });
+  }
+  wiring.forEach((entry, index) => {
+    const graph = graphs.find((one) => one.key === entry.graph);
+    if (graph === undefined) {
+      problems.push({ path: `wiring.${index}.graph`, message: `There is no graph "${entry.graph}".` });
+      return;
+    }
+    const isConcepts = entry.source === CONCEPTS_SOURCE_KEY;
+    if (isConcepts && graph.slots.includes(CONCEPTS_SOURCE_KEY)) {
+      problems.push({
+        path: `wiring.${index}.source`,
+        message: `"${CONCEPTS_SOURCE_KEY}" names the concept subgraph, and the graph "${entry.graph}" also has a slot by that name. Rename the slot.`,
+      });
+    } else if (isConcepts === false && graph.slots.includes(entry.source) === false) {
+      problems.push({
+        path: `wiring.${index}.source`,
+        message: `"${entry.source}" is not a slot of the graph "${entry.graph}" or "${CONCEPTS_SOURCE_KEY}". The slots: ${graph.slots.join(', ')}.`,
+      });
+    }
   });
   manifest.modules.forEach((module, index) => {
     const unknown = module.upstreams.filter((key) => slotKeys.has(key) === false && graphKeys.has(key) === false);

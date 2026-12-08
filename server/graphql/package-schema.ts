@@ -41,6 +41,8 @@ export const PACKAGE_TYPE_DEFS = /* GraphQL */ `
   enum PackageEntityKind {
     GRAPH
     CONCEPT
+    "A wiring override for one source of one of the package's graphs."
+    WIRING
     MODULE
     PAGE
   }
@@ -212,6 +214,7 @@ function bindingsOf(bindings: BindingArgs): Record<string, string> {
 const ENTITY_KINDS = {
   GRAPH: PackageEntityKind.Graph,
   CONCEPT: PackageEntityKind.Concept,
+  WIRING: PackageEntityKind.Wiring,
   MODULE: PackageEntityKind.Module,
   PAGE: PackageEntityKind.Page,
 };
