@@ -10,10 +10,11 @@ import type { GraphEvent, PackageService, SourcesChange, UpstreamService } from 
 import type { Database, OpenedDatabase } from '../../server/db/client.ts';
 import { concepts, graphs, items, modules, moduleUpstreams, packages, pages } from '../../server/db/schema.ts';
 import { RUNTIME_IMPORTS } from '../../server/modules/allowlist.ts';
+import { applyPlan } from '../../server/packages/apply.ts';
 import { createPackageFetcher, type PackageFetcher } from '../../server/packages/fetch.ts';
 import { MANIFEST_FILE } from '../../server/packages/manifest.ts';
 import { createPackageService } from '../../server/packages/package-service.ts';
-import { PackageAction, type PackagePlan } from '../../server/packages/plan.ts';
+import { PackageAction, type PackagePlan, readOwned } from '../../server/packages/plan.ts';
 import { createUpstreamService } from '../../server/upstreams/upstream-service.ts';
 import { openTestDatabase } from '../db.ts';
 import { createConceptUpstreams } from '../fixtures/concept-upstreams.ts';
@@ -160,6 +161,21 @@ describe('planning', () => {
 });
 
 describe('installing', () => {
+  it('writes nothing when a write fails part-way', async () => {
+    const plan = await a.service().plan({ source: SOURCE, bindings: BINDINGS });
+    // The page is written last; an item placing a module the plan doesn't have fails its insert.
+    const broken = {
+      ...plan,
+      pages: plan.pages.map((page) => ({
+        ...page,
+        items: [{ moduleKey: 'missing', columnSpan: 1, fullWidth: false }],
+      })),
+    };
+    const before = await counts(a.opened.db);
+    await expect(applyPlan(a.opened.db, broken, await readOwned(a.opened.db, null))).rejects.toThrow();
+    expect(await counts(a.opened.db)).toEqual(before);
+  });
+
   it('writes the graph, concept, modules and page, bound to the upstreams chosen', async () => {
     const { package: installed } = await a.service().install({ source: SOURCE, bindings: BINDINGS });
     expect(installed.name).toBe('demo');
