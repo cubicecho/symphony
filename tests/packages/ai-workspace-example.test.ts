@@ -1,7 +1,7 @@
 // The ai-workspace example package planned against agent-router, llm-router and mcp-router as their committed
 // schemas describe them (tests/fixtures/ai-router). The slots bind and their requirements hold, the Workspace concept
-// validates, the module compiles against the API the concept generates and against llm-router's and mcp-router's
-// own APIs (its pickers), and the routers and the concept compose as one graph, so the package installs and serves a
+// validates, the module compiles against the API the concept generates and against agent-router's, llm-router's and
+// mcp-router's own APIs (its pickers and keys), and the routers and the concept compose as one graph, so the package installs and serves a
 // Workspace across the three.
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -172,6 +172,7 @@ describe('planning the ai-workspace example', () => {
       ['AI workspaces', PackageAction.Create],
       ['LLM providers', PackageAction.Create],
       ['MCP servers', PackageAction.Create],
+      ['Agents', PackageAction.Create],
       ['AI workspaces', PackageAction.Create],
     ]);
   });
@@ -183,13 +184,14 @@ describe('planning the ai-workspace example', () => {
     expect(setup).toEqual([
       ['LLM providers', ['llm'], []],
       ['MCP servers', ['mcp'], []],
+      ['Agents', ['agents'], []],
     ]);
   });
 
-  it('compiles the module against the graph, its default, and the llm and mcp slots', () => {
+  it('compiles the module against the graph, its default, and the llm, mcp and agents slots', () => {
     const [module] = plan.modules;
     expect(module?.compile.errors).toEqual([]);
-    expect(module?.upstreams.map((upstream) => upstream.alias)).toEqual(['ai', 'llm', 'mcp']);
+    expect(module?.upstreams.map((upstream) => upstream.alias)).toEqual(['ai', 'llm', 'mcp', 'agents']);
   });
 
   it("compiles the module's documents against the API the concept generates and each picker's router", async () => {
@@ -204,6 +206,7 @@ describe('planning the ai-workspace example', () => {
         { alias: 'ai', schema: conceptApi },
         { alias: 'llm', schema: buildSchema(sdls.get('llm-router') ?? '') },
         { alias: 'mcp', schema: buildSchema(sdls.get('mcp-router') ?? '') },
+        { alias: 'agents', schema: buildSchema(sdls.get('agent-router') ?? '') },
       ],
       allowedImports: await loadAllowedImports(),
     });

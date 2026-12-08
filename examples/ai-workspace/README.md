@@ -3,7 +3,8 @@
 An example package: one **Workspace** across the ai-router stack's three services, agent-router, llm-router and
 mcp-router. Each service keeps its own workspaces; this package treats the three as one entity stored under one
 shared UUID. A create lands in all three, the list shows where each workspace exists, and the form also chooses what
-the workspace uses in llm-router (pools and providers) and mcp-router (MCP servers).
+the workspace uses in agent-router (the agents it may run, and its keys), llm-router (pools and providers) and
+mcp-router (MCP servers).
 
 > **Status: it installs and works.** The concept validates, the three routers and the concept compose as one graph,
 > and `tests/packages/ai-workspace-example.test.ts` installs the package and creates and lists a workspace through
@@ -21,7 +22,8 @@ the workspace uses in llm-router (pools and providers) and mcp-router (MCP serve
 | Module  | `workspaces`    | **AI workspaces**: the list, where each exists, and a form with [pickers](#the-forms-pickers)                                |
 |         | `llm-providers` | **LLM providers**: llm-router's providers and pools, over the `llm` slot ([setup](#setting-up-what-the-pickers-choose-from)) |
 |         | `mcp-servers`   | **MCP servers**: mcp-router's servers, over the `mcp` slot ([setup](#setting-up-what-the-pickers-choose-from))               |
-| Page    | `workspaces`    | **AI workspaces** (`ai-workspace-workspaces`), with the three modules full width, in that order                              |
+|         | `agent-setup`   | **Agents**: agent-router's providers and agents, over the `agents` slot ([setup](#setting-up-what-the-pickers-choose-from))  |
+| Page    | `workspaces`    | **AI workspaces** (`ai-workspace-workspaces`), with the four modules full width, in that order                               |
 
 ### The Workspace concept
 
@@ -53,14 +55,15 @@ The concept serves `workspace(id:)`, `workspaceList(limit:, offset:)`, `workspac
 The create and edit dialog has a section per router for what the workspace uses there, beyond the concept's fields.
 They are the choices ai-router's own workspace pages offer, as multi-selects:
 
-| Section    | Picks                                                      | Read with                                  | Saved with                                    |
-| ---------- | ---------------------------------------------------------- | ------------------------------------------ | --------------------------------------------- |
-| llm-router | **Pools** the workspace serves                             | `pools`, and the workspace's `pools`       | `setWorkspacePools(workspaceId:, poolIds:)`   |
-|            | **Providers** whose models it serves (every model of each) | `providers`, and the workspace's `members` | `setWorkspaceMembers(workspaceId:, members:)` |
-| mcp-router | **Servers** behind its endpoint, `/mcp/w/<slug>`           | `servers`, and the workspace's `members`   | `saveWorkspace(input: { id, … members })`     |
+| Section      | Picks                                                      | Read with                                  | Saved with                                     |
+| ------------ | ---------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------- |
+| agent-router | **Agents** the workspace may run                           | `agents`, and the workspace's `agents`     | `createWorkspaceAgent`, `deleteWorkspaceAgent` |
+| llm-router   | **Pools** the workspace serves                             | `pools`, and the workspace's `pools`       | `setWorkspacePools(workspaceId:, poolIds:)`    |
+|              | **Providers** whose models it serves (every model of each) | `providers`, and the workspace's `members` | `setWorkspaceMembers(workspaceId:, members:)`  |
+| mcp-router   | **Servers** behind its endpoint, `/mcp/w/<slug>`           | `servers`, and the workspace's `members`   | `saveWorkspace(input: { id, … members })`      |
 
-The module lists the two routers as upstreams of their own beside the graph (`upstreams: ["ai", "llm", "mcp"]`), and
-sends these documents to each with `gql.from('llm')` and `gql.from('mcp')`, so it never depends on the names the graph
+The module lists the three routers as upstreams of their own beside the graph (`upstreams: ["ai", "llm", "mcp",
+"agents"]`), and sends these documents to each with `gql.from('agents')`, `gql.from('llm')` and `gql.from('mcp')`, so it never depends on the names the graph
 gives the routers' clashing fields.
 
 A save writes the concept first: `workspaceCreate` (which mints the shared id) or `workspaceUpdate`, plus
@@ -76,8 +79,14 @@ workspace's edit form, so saving again attaches it where it is missing instead o
 - **mcp-router**'s `saveWorkspace` replaces the workspace with its whole member list, so the module sends the name,
   slug, description and switch the concept just wrote, and every kept server's member as stored, overrides and its own
   switch included. Overrides are set in mcp-router's own UI.
-- **agent-router** has its own per-workspace link to another service, its MCP link (`setWorkspaceMcp`), but it takes
-  an mcp-router endpoint URL and key, so the form leaves it to agent-router's UI.
+- **agent-router** links the workspace to each agent it may run: a link is made for each agent added and deleted for
+  each taken out. Its section also shows where an OpenAI client calls them (agent-router's `publicUrl` + `/v1`, or
+  "agent-router's address + /v1" when `AGENT_ROUTER_PUBLIC_URL` is unset), and the workspace's **keys**: each by name,
+  the start of its secret, when it was made and when it ends, with **Revoke**. **Make key** takes a name and shows the
+  secret `createWorkspaceKey` returns once, with a copy button; agent-router never serves it again. Keys need the
+  workspace to be in agent-router, so a create that reached agent-router leaves the dialog open as the edit form.
+  agent-router's MCP link (`setWorkspaceMcp`) takes an mcp-router endpoint URL and key, so the form leaves it to
+  agent-router's own API.
 
 ## Setting up what the pickers choose from
 
@@ -91,6 +100,39 @@ The workspace form's pickers choose from what each router already has, so the pa
   - **Each row** shows the server's state, tool count, sign-in and last error, with Edit, Restart, Turn on/off, Delete (type its name), and Check sign-in / Sign out.
   - Env and header values are typed into password boxes, and a stored one shows blank: left blank, the value mcp-router already holds is sent back. mcp-router returns stored values to a key that can manage servers, so they do reach the browser, unshown.
   - **Signing in** to an OAuth server is left to mcp-router's own UI: its API does not say what its public address is, so there is nothing to link to.
+
+- **Agents** (`modules/agent-setup.tsx`, alias `agents`):
+  - **Providers:** name, base URL and API key (`setProvider`), kept by name, so a name can't change. Point one at
+    llm-router: inside the stack, `http://llm-router:3000/v1`, or `http://llm-router:3000/w/<slug>/v1` for one
+    workspace's models. Until one is set, no agent can run.
+  - **Agents:** a `cubicecho.agent/2` document from a name (its `id`, which apps send as `model`), a display name, a
+    model (`<provider>/<model>`, suggested from `offeredModels`) and a system prompt. An edit saves a new revision
+    (`saveAgent`), which goes live at once, and keeps the rest of the live document: only the name, the model and the
+    first system part change. A row shows the live revision's warnings, such as a model nothing offers.
+
+## Testing with an OpenAI client
+
+agent-router's `/v1` is OpenAI-compatible, so a client such as min-agent can call a workspace's agents:
+
+1. In **Agents**, add a provider (llm-router, as above) and an agent whose model is one of its models.
+2. In **AI workspaces**, create or edit a workspace, pick the agent under agent-router, save, then **Make key** and
+   copy the key.
+3. Point the client at it:
+
+   | Setting  | Value                                                                                        |
+   | -------- | -------------------------------------------------------------------------------------------- |
+   | Base URL | agent-router's address + `/v1`, as the form shows it (such as `http://agent-router:3100/v1`) |
+   | API key  | the workspace key (`air_…`), sent as `Authorization: Bearer`                                 |
+   | Model    | the agent's name, not a provider's model                                                     |
+
+   ```bash
+   curl -s http://<agent-router>:3100/v1/chat/completions \
+     -H "authorization: Bearer $AGENT_ROUTER_KEY" -H 'content-type: application/json' \
+     -d '{"model":"helper","messages":[{"role":"user","content":"Say hello."}]}'
+   ```
+
+`GET /v1/models` lists the agents the key may run. A 404 `model_not_found` means the agent is not one the workspace
+may run; a 503 `no_worker` means nothing offers the agent's model (check its provider).
 
 ## Install
 

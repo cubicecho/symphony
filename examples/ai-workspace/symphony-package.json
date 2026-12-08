@@ -4,7 +4,7 @@
   "description": "One Workspace across agent-router, llm-router and mcp-router, stored in each under one shared UUID.",
   "slots": {
     "agents": {
-      "description": "agent-router: workspaces, with their run limit.",
+      "description": "agent-router: workspaces, with their run limit, the agents each may run and its keys; and the providers and agents themselves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -12,7 +12,29 @@
         "Mutation.updateWorkspace",
         "Mutation.deleteWorkspace",
         "CreateWorkspaceInput.id",
-        "Workspace.maxConcurrentRuns"
+        "Workspace.maxConcurrentRuns",
+        "Workspace.agents",
+        "Workspace.keys",
+        "Query.agents",
+        "Query.publicUrl",
+        "Query.providers",
+        "Query.offeredModels",
+        "Mutation.createWorkspaceAgent",
+        "Mutation.deleteWorkspaceAgent",
+        "Mutation.createWorkspaceKey",
+        "Mutation.revokeWorkspaceKey",
+        "Mutation.setProvider",
+        "Mutation.deleteProvider",
+        "Mutation.createAgent",
+        "Mutation.saveAgent",
+        "Mutation.deleteAgent",
+        "WorkspaceKey.start",
+        "CreatedWorkspaceKey.secret",
+        "Provider.apiKeySet",
+        "Agent.liveRevision",
+        "AgentRevision.document",
+        "AgentRevision.warnings",
+        "OfferedModel.available"
       ],
       "suggest": {
         "name": "agent-router",
@@ -120,8 +142,8 @@
       "key": "workspaces",
       "file": "modules/workspaces.tsx",
       "name": "AI workspaces",
-      "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them, with the pools, providers and MCP servers each uses.",
-      "upstreams": ["ai", "llm", "mcp"]
+      "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them, with the agents, pools, providers and MCP servers each uses, and its agent-router keys.",
+      "upstreams": ["ai", "llm", "mcp", "agents"]
     },
     {
       "key": "llm-providers",
@@ -136,6 +158,13 @@
       "name": "MCP servers",
       "description": "mcp-router's servers: install from a registry, npm, PyPI, a program or an HTTP address; edit, restart, turn on or off, delete, and check sign-in.",
       "upstreams": ["mcp"]
+    },
+    {
+      "key": "agent-setup",
+      "file": "modules/agent-setup.tsx",
+      "name": "Agents",
+      "description": "agent-router's providers (base URL, API key) and agents (name, model, system prompt): what the workspace form's agent picker chooses from.",
+      "upstreams": ["agents"]
     }
   ],
   "pages": [
@@ -153,6 +182,10 @@
         },
         {
           "module": "mcp-servers",
+          "fullWidth": true
+        },
+        {
+          "module": "agent-setup",
           "fullWidth": true
         }
       ]

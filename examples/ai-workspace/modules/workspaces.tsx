@@ -10,6 +10,7 @@ import { FormField } from '@/components/form-field';
 import { List } from '@/components/list';
 import { ListItem } from '@/components/list-item';
 import { LoadState } from '@/components/load-state';
+import { PropertyList, PropertyRow } from '@/components/property-list';
 import { Section } from '@/components/section';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -187,6 +188,70 @@ const MCP_SAVE = gql.from('mcp')`
   }
 `;
 
+// agent-router's own API: its agents, which of them a workspace may run (one link each), the workspace's keys, and
+// where the router says apps reach it. A key's secret is served once, by createWorkspaceKey, and never read back.
+const AGENT_CHOICES = gql.from('agents')`
+  query AgentChoices {
+    publicUrl
+    agents(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
+      id
+      name
+    }
+  }
+`;
+
+const AGENT_SELECTION = gql.from('agents')`
+  query AgentSelection($id: UUID!) {
+    workspace(where: { id: { eq: $id } }) {
+      id
+      agents(limit: 200) {
+        id
+        agentId
+      }
+      keys(limit: 100, orderBy: { createdAt: { direction: desc, priority: 1 } }) {
+        id
+        name
+        start
+        createdAt
+        expiresAt
+      }
+    }
+  }
+`;
+
+const GRANT_AGENT = gql.from('agents')`
+  mutation GrantAgent($values: CreateWorkspaceAgentInput!) {
+    createWorkspaceAgent(values: $values) {
+      id
+    }
+  }
+`;
+
+const UNGRANT_AGENT = gql.from('agents')`
+  mutation UngrantAgent($id: UUID!) {
+    deleteWorkspaceAgent(where: { id: { eq: $id } }) {
+      id
+    }
+  }
+`;
+
+const CREATE_KEY = gql.from('agents')`
+  mutation CreateWorkspaceKey($workspaceId: UUID!, $name: String!) {
+    createWorkspaceKey(workspaceId: $workspaceId, name: $name) {
+      key {
+        id
+      }
+      secret
+    }
+  }
+`;
+
+const REVOKE_KEY = gql.from('agents')`
+  mutation RevokeWorkspaceKey($id: UUID!) {
+    revokeWorkspaceKey(id: $id)
+  }
+`;
+
 type App = 'AGENTS' | 'LLM' | 'MCP';
 
 const APPS: { app: App; label: string }[] = [
@@ -286,6 +351,30 @@ interface McpSelection {
 /** What the mcp-router picker holds: the servers the workspace exposes. */
 interface McpPick {
   serverIds: string[];
+}
+
+/** A workspace key as agent-router lists it: never its secret, only the start of it. */
+interface WorkspaceKey {
+  id: string;
+  name: string;
+  start: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+interface AgentChoices {
+  /** Where apps reach agent-router, from its AGENT_ROUTER_PUBLIC_URL; null when that is unset. */
+  publicUrl: string | null;
+  agents: { id: string; name: string }[];
+}
+
+interface AgentSelection {
+  workspace: { id: string; agents: { id: string; agentId: string }[]; keys: WorkspaceKey[] } | null;
+}
+
+/** What the agent-router picker holds: the agents the workspace may run. */
+interface AgentPick {
+  agentIds: string[];
 }
 
 /**
@@ -602,25 +691,234 @@ function McpPicker({
 }
 
 /**
+ * Formats a key's time the way the reader's browser writes dates.
+ *
+ * @param at - The ISO time agent-router gives.
+ * @returns Such as "08/12/2026, 14:05".
+ */
+function whenOf(at: string): string {
+  return new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+}
+
+/**
+ * Where an OpenAI client calls the workspace's agents: agent-router's `/v1`, a key, and an agent's name as the model.
+ *
+ * @param props - agent-router's public address (null when it has none set), and the names of the agents picked.
+ * @returns The facts.
+ */
+function AgentEndpoint({ publicUrl, agentNames }: { publicUrl: string | null; agentNames: string[] }) {
+  const baseUrl = publicUrl === null ? null : `${publicUrl}/v1`;
+  return (
+    <PropertyList
+      contentSlot={
+        <>
+          {baseUrl === null ? (
+            <PropertyRow
+              label="Base URL"
+              value="agent-router's address + /v1"
+              hint="agent-router has no AGENT_ROUTER_PUBLIC_URL set, so it does not say its address. Inside the stack it is http://agent-router:3100/v1."
+            />
+          ) : (
+            <PropertyRow label="Base URL" value={baseUrl} copyValue={baseUrl} code />
+          )}
+          <PropertyRow
+            label="API key"
+            value="A key below, as Authorization: Bearer or x-api-key"
+            hint="One key runs every agent the workspace may run."
+          />
+          <PropertyRow
+            label="Model"
+            value={agentNames.length === 0 ? 'An agent’s name' : agentNames.join(', ')}
+            hint="The agent's name, not a provider's model. GET /v1/models lists what the key may run."
+            code={agentNames.length > 0}
+          />
+        </>
+      }
+    />
+  );
+}
+
+/**
+ * A workspace's keys in agent-router: each listed by name and the start of its secret, a form to make one, whose
+ * secret is shown here once, and Revoke on each.
+ *
+ * @param props - The workspace's id and its keys.
+ * @returns The keys.
+ */
+function AgentKeys({ workspaceId, keys }: { workspaceId: string; keys: WorkspaceKey[] }) {
+  const [name, setName] = useState('');
+  const [made, setMade] = useState<{ name: string; secret: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const create = useMutation<{ createWorkspaceKey: { key: { id: string }; secret: string } }>(CREATE_KEY);
+  const revoke = useMutation(REVOKE_KEY);
+
+  const makeKey = async () => {
+    setError(null);
+    try {
+      const { secret } = (await create.mutate({ workspaceId, name: name.trim() })).createWorkspaceKey;
+      setMade({ name: name.trim(), secret });
+      setName('');
+    } catch (thrown) {
+      setError(thrown instanceof Error ? thrown.message : String(thrown));
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      {made === null ? null : (
+        <Alert
+          variant="warning"
+          title={`Copy the key for ${made.name} now`}
+          description={
+            <span className="flex flex-col gap-2">
+              <span>It is shown once: agent-router keeps only its start, and it cannot be shown again.</span>
+              <PropertyList
+                contentSlot={
+                  <PropertyRow label="Key" value={made.secret} copyValue={made.secret} copyLabel="Copy key" code />
+                }
+              />
+            </span>
+          }
+        />
+      )}
+      <FormField
+        label="New key"
+        description="Name it for the app that will use it."
+        error={error ?? undefined}
+        controlSlot={(props) => (
+          <span className="flex gap-2">
+            <Input
+              {...props}
+              placeholder="min-agent"
+              value={name}
+              onChangeText={setName}
+              onSubmitEditing={name.trim() === '' ? undefined : makeKey}
+            />
+            <Button
+              variant="positive-outline"
+              content="Make key"
+              loading={create.isPending}
+              disabled={name.trim() === ''}
+              onClick={makeKey}
+            />
+          </span>
+        )}
+      />
+      {keys.length === 0 ? (
+        <EmptyState compact title="No keys yet." />
+      ) : (
+        <List
+          label="Keys"
+          contentSlot={keys.map((key) => (
+            <ListItem
+              key={key.id}
+              title={key.name}
+              description={[
+                `${key.start}…`,
+                `made ${whenOf(key.createdAt)}`,
+                key.expiresAt === null ? null : `ends ${whenOf(key.expiresAt)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              actionSlot={
+                <ConfirmButton
+                  variant="destructive-outline"
+                  size="xs"
+                  content="Revoke"
+                  title={`Revoke ${key.name}?`}
+                  description="An app using it is refused from its next request."
+                  confirmLabel="Revoke"
+                  loading={revoke.isPending}
+                  onConfirm={() => revoke.mutate({ id: key.id })}
+                />
+              }
+            />
+          ))}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * What the workspace may run in agent-router: its agents, the address an OpenAI client calls them at, and its keys.
+ * Keys belong to a workspace agent-router already holds, so a new one gets them once it is created.
+ *
+ * @param props - The pick, agent-router's selection for the workspace (null for a new one), whether it is still
+ * loading, and what to do on a change.
+ * @returns The section.
+ */
+function AgentPicker({
+  value,
+  selection,
+  isLoading,
+  onValueChange,
+}: {
+  value: AgentPick;
+  selection: AgentSelection | null;
+  isLoading: boolean;
+  onValueChange: (value: AgentPick) => void;
+}) {
+  const choices = useQuery<AgentChoices>(AGENT_CHOICES);
+  const agents = choices.data?.agents ?? [];
+  const agentNames = agents.filter((agent) => value.agentIds.includes(agent.id)).map((agent) => agent.name);
+  const held = selection?.workspace ?? null;
+  return (
+    <Section
+      level={3}
+      title="agent-router"
+      description="The agents it may run, called with an OpenAI client at agent-router's /v1 with one of its keys."
+      contentSlot={
+        <div className="flex flex-col gap-3">
+          <LoadState query={choices} what="agent-router's agents" count={1} compact />
+          <PickField
+            label="Agents"
+            description="Each is a model on /v1, by its name. Make agents in the Agents module."
+            choices={agents.map(({ id, name }) => ({ id, name, displayName: null, enabled: true }))}
+            value={value.agentIds}
+            disabled={isLoading}
+            onValueChange={(agentIds) => onValueChange({ agentIds })}
+          />
+          <AgentEndpoint publicUrl={choices.data?.publicUrl ?? null} agentNames={agentNames} />
+          {held === null ? (
+            <Alert variant="info" description="Keys are made here once the workspace is in agent-router." />
+          ) : (
+            <AgentKeys workspaceId={held.id} keys={held.keys} />
+          )}
+        </div>
+      }
+    />
+  );
+}
+
+/**
  * The create and edit dialog. A workspace is in every service: a create makes it in all three, and an edit attaches
- * it to any it is missing from. Its pools, providers and servers are saved in llm-router and mcp-router after the
- * concept's write, once that write reached them. A create that fails somewhere but reached a service turns the form
- * into that workspace's edit form, so saving again finishes it rather than making a second one. Closing it with
- * changes asks before throwing them away.
+ * it to any it is missing from. Its agents, pools, providers and servers are saved in agent-router, llm-router and
+ * mcp-router after the concept's write, once that write reached them. A create that fails somewhere but reached a
+ * service turns the form into that workspace's edit form, so saving again finishes it rather than making a second one;
+ * so does one that reached agent-router, so a key can be made for it at once. Closing it with changes asks before
+ * throwing them away.
  *
  * @param props - The workspace being edited (null to create one), and what to do when done.
  * @returns The form.
  */
 function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | null; onDone: () => void }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(given);
-  const [initial] = useState<Draft>(given === null ? EMPTY_DRAFT : draftOf(given));
+  const [initial, setInitial] = useState<Draft>(given === null ? EMPTY_DRAFT : draftOf(given));
   const [draft, setDraft] = useState<Draft>(initial);
   // Null until the reader changes a pick, so an untouched one shows (and keeps) what the router holds.
+  const [agentPick, setAgentPick] = useState<AgentPick | null>(null);
   const [llmPick, setLlmPick] = useState<LlmPick | null>(null);
   const [mcpPick, setMcpPick] = useState<McpPick | null>(null);
-  const isChanged = JSON.stringify(draft) !== JSON.stringify(initial) || llmPick !== null || mcpPick !== null;
+  const isChanged =
+    JSON.stringify(draft) !== JSON.stringify(initial) || agentPick !== null || llmPick !== null || mcpPick !== null;
   const [error, setError] = useState<string | null>(null);
+  const [isCreated, setIsCreated] = useState(false);
   const id = workspace?.id ?? '';
+  const agentSelection = useQuery<AgentSelection>(AGENT_SELECTION, {
+    variables: { id },
+    enabled: isIn(workspace, 'AGENTS'),
+  });
   const llmSelection = useQuery<LlmSelection>(LLM_SELECTION, { variables: { id }, enabled: isIn(workspace, 'LLM') });
   const mcpSelection = useQuery<McpSelection>(MCP_SELECTION, { variables: { id }, enabled: isIn(workspace, 'MCP') });
   const create = useMutation<{ workspaceCreate: WriteResult }>(CREATE);
@@ -628,7 +926,16 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
   const attach = useMutation<{ workspaceAttach: WriteResult }>(ATTACH);
   const saveLlm = useMutation(LLM_SAVE);
   const saveMcp = useMutation(MCP_SAVE);
-  const isSaving = create.isPending || update.isPending || attach.isPending || saveLlm.isPending || saveMcp.isPending;
+  const grantAgent = useMutation(GRANT_AGENT);
+  const ungrantAgent = useMutation(UNGRANT_AGENT);
+  const isSaving =
+    create.isPending ||
+    update.isPending ||
+    attach.isPending ||
+    saveLlm.isPending ||
+    saveMcp.isPending ||
+    grantAgent.isPending ||
+    ungrantAgent.isPending;
   const missing = missingFrom(workspace);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const runs = draft.maxConcurrentRuns.trim() === '' ? null : Number(draft.maxConcurrentRuns);
@@ -657,6 +964,9 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
   // saveWorkspace replaces the whole workspace, so it is sent the shared fields and switch the concept just wrote.
   const saveSelections = (written: WriteResult[], workspaceId: string) =>
     Promise.all([
+      agentPick !== null && isWrittenTo(written, 'AGENTS')
+        ? attempt('AGENTS', () => saveAgentLinks(workspaceId, agentPick.agentIds))
+        : null,
       llmPick !== null && isWrittenTo(written, 'LLM')
         ? attempt('LLM', () =>
             saveLlm.mutate({
@@ -680,8 +990,21 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
         : null,
     ]);
 
+  // agent-router links a workspace to each agent it may run: a link is made for each agent added, and deleted for each
+  // taken out.
+  const saveAgentLinks = (workspaceId: string, agentIds: string[]) => {
+    const links = agentSelection.data?.workspace?.agents ?? [];
+    const added = agentIds.filter((agentId) => links.every((link) => link.agentId !== agentId));
+    const removed = links.filter((link) => agentIds.includes(link.agentId) === false);
+    return Promise.all([
+      ...added.map((agentId) => grantAgent.mutate({ values: { workspaceId, agentId } })),
+      ...removed.map((link) => ungrantAgent.mutate({ id: link.id })),
+    ]);
+  };
+
   const save = async () => {
     setError(null);
+    setIsCreated(false);
     try {
       const written = await write();
       const [first] = written;
@@ -693,6 +1016,15 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
       const problems = [...written.map(failures), ...selectionProblems].filter((one) => one !== null);
       if (problems.length > 0) {
         setError(problems.join('\n'));
+        return;
+      }
+      // A new workspace in agent-router stays open as its edit form, which is where its keys are made.
+      if (made !== null && isIn(made, 'AGENTS')) {
+        setInitial(draft);
+        setAgentPick(null);
+        setLlmPick(null);
+        setMcpPick(null);
+        setIsCreated(true);
         return;
       }
       onDone();
@@ -715,6 +1047,13 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
       hasUnsavedChanges={isChanged && isSaving === false}
       contentSlot={
         <div className="flex flex-col gap-3">
+          {isCreated ? (
+            <Alert
+              variant="info"
+              title="Created"
+              description="Make a key for an app under agent-router below, or close."
+            />
+          ) : null}
           {missing.length === 0 ? null : (
             <Alert
               variant="info"
@@ -767,6 +1106,14 @@ function WorkspaceForm({ workspace: given, onDone }: { workspace: Workspace | nu
             label="Enabled in mcp-router"
             checked={draft.mcpEnabled}
             onCheckedChange={(mcpEnabled) => set({ mcpEnabled })}
+          />
+          <AgentPicker
+            value={
+              agentPick ?? { agentIds: (agentSelection.data?.workspace?.agents ?? []).map((link) => link.agentId) }
+            }
+            selection={isIn(workspace, 'AGENTS') ? (agentSelection.data ?? null) : null}
+            isLoading={agentSelection.isLoading}
+            onValueChange={setAgentPick}
           />
           <LlmPicker
             value={llmPick ?? llmPickOf(llmSelection.data?.workspace)}
