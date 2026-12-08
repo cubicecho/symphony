@@ -94,7 +94,8 @@ package works on any instance. Install from `https://github.com/<owner>/<repo>/t
 commit the ref resolves to), plan first to see what it would create, change or delete, and update or uninstall it
 later; or export what you built here as one. **A package's modules run in your page**, so install only code you trust.
 The format, binding and update rules are in [docs/packages.md](docs/packages.md). A private repository needs
-`SYMPHONY_GITHUB_TOKEN`.
+`SYMPHONY_GITHUB_TOKEN`. [examples/ai-workspace](examples/ai-workspace) is an example: one workspace across the
+ai-router stack's three services.
 
 ## Trust model (Phase 1)
 
