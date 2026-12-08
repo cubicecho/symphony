@@ -791,6 +791,14 @@ export interface PackageRecord {
   updatedAt: Date;
 }
 
+/** The package a row is written for. Only a package install passes one; any other write leaves a row's owner as it is. */
+export interface PackageOwner {
+  /** The package's id. */
+  packageId: string;
+  /** The row's key in the package's manifest. */
+  packageKey: string;
+}
+
 /** What planning or installing a package takes. */
 export interface PackageSourceInput {
   /** `file:<dir>`, a github.com URL or `github:<owner>/<repo>[/<path>]@<ref>`; to plan, also an installed package's name. */

@@ -5,7 +5,7 @@ import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, count, eq } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { LAYOUT_DEFAULTS, type LayoutSettings } from '../core/defaults.ts';
-import { HOME_SLUG, type Page, type PageService } from '../core/services.ts';
+import { HOME_SLUG, type PackageOwner, type Page, type PageService } from '../core/services.ts';
 import { freeSlug, isSlug, slugOf } from '../core/slug.ts';
 import type { Database } from '../db/client.ts';
 import { items, modules, pages } from '../db/schema.ts';
@@ -18,6 +18,74 @@ const MAX_SLUG_CHARS = 60;
 const MOVE_OFFSETS = [-1, 1];
 
 type ItemRow = typeof items.$inferSelect;
+
+/** A page to write, checked. */
+export interface PageWrite {
+  slug: string;
+  title: string;
+  /** Whether the page is new, and goes last. */
+  isNew: boolean;
+  /** The package it is written for; left out, the row's owner stays as it is. */
+  owner?: PackageOwner;
+}
+
+/** A module placed on a page, checked. */
+export interface ItemWrite {
+  moduleId: string;
+  columnSpan: number;
+  fullWidth: boolean;
+}
+
+/**
+ * Writes a page, adding a new one last. It checks nothing: the caller has.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param write - The page.
+ */
+export async function writePage(db: Database, write: PageWrite): Promise<void> {
+  const { slug, title, owner } = write;
+  if (write.isNew === false) {
+    await db
+      .update(pages)
+      .set({ title, ...owner })
+      .where(eq(pages.slug, slug));
+    return;
+  }
+  const [counted] = await db.select({ count: count() }).from(pages);
+  await db.insert(pages).values({ slug, title, position: counted?.count ?? 0, ...owner });
+}
+
+/**
+ * Places modules on a page, in order from a position.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param pageSlug - The page.
+ * @param placed - The modules, checked.
+ * @param firstPosition - The first one's position.
+ */
+export async function insertItems(
+  db: Database,
+  pageSlug: string,
+  placed: readonly ItemWrite[],
+  firstPosition: number,
+): Promise<void> {
+  if (placed.length === 0) {
+    return;
+  }
+  await db.insert(items).values(placed.map((item, index) => ({ ...item, pageSlug, position: firstPosition + index })));
+}
+
+/**
+ * Replaces everything on a page with the modules given.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param pageSlug - The page.
+ * @param placed - The modules, checked, in order.
+ */
+export async function replaceItems(db: Database, pageSlug: string, placed: readonly ItemWrite[]): Promise<void> {
+  await db.delete(items).where(eq(items.pageSlug, pageSlug));
+  await insertItems(db, pageSlug, placed, 0);
+}
 
 /**
  * Builds the page service.
@@ -116,8 +184,7 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
    * @returns The page.
    */
   const insertPage = async (slug: string, title: string): Promise<Page> => {
-    const [counted] = await db.select({ count: count() }).from(pages);
-    await db.insert(pages).values({ slug, title, position: counted?.count ?? 0 });
+    await writePage(db, { slug, title, isNew: true });
     return requirePage(slug);
   };
 
@@ -209,7 +276,7 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
       if (existing === null) {
         return insertPage(slug, title);
       }
-      await db.update(pages).set({ title }).where(eq(pages.slug, slug));
+      await writePage(db, { slug, title, isNew: false });
       return requirePage(slug);
     },
 
@@ -224,13 +291,9 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
     addItem: async (input) => {
       const page = await requirePage(input.pageSlug);
       const moduleId = await requireModuleId(input.moduleId);
-      await db.insert(items).values({
-        pageSlug: page.slug,
-        moduleId,
-        position: page.items.length,
-        columnSpan: checkSpan(input.columnSpan ?? settings.newItemColumns),
-        fullWidth: input.fullWidth ?? false,
-      });
+      const columnSpan = checkSpan(input.columnSpan ?? settings.newItemColumns);
+      const item = { moduleId, columnSpan, fullWidth: input.fullWidth ?? false };
+      await insertItems(db, page.slug, [item], page.items.length);
       return requirePage(page.slug);
     },
 
