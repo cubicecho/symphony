@@ -19,6 +19,7 @@ import {
   type ConceptRecord,
   type ConceptService,
   type GraphService,
+  type PackageOwner,
   type SourcesChange,
   type Upstream,
   UpstreamChange,
@@ -180,6 +181,42 @@ export function followUpstreamRename(definition: unknown, from: string, to: stri
   return isChanged ? { ...definition, members } : null;
 }
 
+/** A concept to write, checked. */
+export interface ConceptWrite {
+  graphId: string;
+  name: string;
+  definition: unknown;
+  /** The concept to change, or null for a new one. */
+  existingId: string | null;
+  /** The package it is written for; left out, the row's owner stays as it is. */
+  owner?: PackageOwner;
+}
+
+/**
+ * Writes a concept. It checks nothing and announces nothing: the caller checks first, and announces once its
+ * transaction has committed.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param write - The concept.
+ * @returns The concept's row.
+ */
+export async function writeConcept(db: Database, write: ConceptWrite): Promise<ConceptRow> {
+  const { graphId, name, definition, existingId, owner } = write;
+  const values = { graphId, name, definition, ...owner };
+  const [row] =
+    existingId === null
+      ? await db.insert(concepts).values(values).returning()
+      : await db
+          .update(concepts)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(concepts.id, existingId))
+          .returning();
+  if (row === undefined) {
+    throw new Error('The concept write returned no row.');
+  }
+  return row;
+}
+
 /**
  * Builds the concept service, and makes stored definitions follow renamed upstreams.
  *
@@ -275,18 +312,14 @@ export function createConceptService(deps: ConceptServiceDeps): ConceptService {
       if (concept === null || problems.length > 0) {
         throw badInputWith(new ConceptValidationError(problems).message, { problems });
       }
-      const values = { graphId, name: concept.name, definition };
-      const [row] = await db
-        .insert(concepts)
-        .values(values)
-        .onConflictDoUpdate({
-          target: [concepts.graphId, concepts.name],
-          set: { definition, updatedAt: new Date() },
-        })
-        .returning();
-      if (row === undefined) {
-        throw new Error('The concept upsert returned no row.');
-      }
+      const { name } = concept;
+      const row = await db.transaction(async (tx) => {
+        const [namesake] = await tx
+          .select({ id: concepts.id })
+          .from(concepts)
+          .where(and(eq(concepts.graphId, graphId), eq(concepts.name, name)));
+        return writeConcept(tx, { graphId, name, definition, existingId: namesake?.id ?? null });
+      });
       console.log(`[concepts] ${concept.name}: saved`);
       await deps.changes?.emit({ scope: graphId, reason: `concept ${concept.name} saved` });
       return toRecord(row, upstreams);
