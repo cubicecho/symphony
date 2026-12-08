@@ -11,6 +11,7 @@ import {
   type GraphEvent,
   type GraphInput,
   type GraphService,
+  type PackageOwner,
   type UpstreamService,
 } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
@@ -30,6 +31,42 @@ type GraphRow = typeof graphs.$inferSelect;
 
 /** A graph's name is in its URL and prefixes GraphQL names that clash, so it is a slug. */
 const GRAPH_NAME = /^[a-z][a-z0-9-]*$/;
+
+/** A graph to write, checked. */
+export interface GraphWrite {
+  name: string;
+  /** Its upstreams' ids, each once. */
+  upstreamIds: readonly string[];
+  /** The graph to change, or null for a new one. */
+  existingId: string | null;
+  /** The package it is written for; left out, the row's owner stays as it is. */
+  owner?: PackageOwner;
+}
+
+/**
+ * Writes a graph and its upstreams. It checks nothing and announces nothing: the caller checks first, and announces
+ * once its transaction has committed.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param write - The graph.
+ * @returns The graph's row.
+ */
+export async function writeGraph(db: Database, write: GraphWrite): Promise<GraphRow> {
+  const values = { name: write.name, ...write.owner };
+  const [written] =
+    write.existingId === null
+      ? await db.insert(graphs).values(values).returning()
+      : await db.update(graphs).set(values).where(eq(graphs.id, write.existingId)).returning();
+  if (written === undefined) {
+    throw new Error('The graph write returned no row.');
+  }
+  await db.delete(graphUpstreams).where(eq(graphUpstreams.graphId, written.id));
+  if (write.upstreamIds.length > 0) {
+    const members = write.upstreamIds.map((upstreamId) => ({ graphId: written.id, upstreamId }));
+    await db.insert(graphUpstreams).values(members);
+  }
+  return written;
+}
 
 /**
  * Builds the graph service.
@@ -137,24 +174,7 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
     const name = input.name.trim();
     await checkName(name, existing?.id ?? null);
     const upstreamIds = await upstreamIdsOf(input.upstreams);
-    const row = await db.transaction(async (tx): Promise<GraphRow | undefined> => {
-      const [written] =
-        existing === null
-          ? await tx.insert(graphs).values({ name }).returning()
-          : await tx.update(graphs).set({ name }).where(eq(graphs.id, existing.id)).returning();
-      if (written === undefined) {
-        return undefined;
-      }
-      await tx.delete(graphUpstreams).where(eq(graphUpstreams.graphId, written.id));
-      if (upstreamIds.length > 0) {
-        const members = upstreamIds.map((upstreamId) => ({ graphId: written.id, upstreamId }));
-        await tx.insert(graphUpstreams).values(members);
-      }
-      return written;
-    });
-    if (row === undefined) {
-      throw new Error('The graph write returned no row.');
-    }
+    const row = await db.transaction((tx) => writeGraph(tx, { name, upstreamIds, existingId: existing?.id ?? null }));
     const change = existing === null ? GraphChange.Added : GraphChange.Updated;
     console.log(`[graphs] ${name}: ${change}`);
     await deps.events?.emit({ change, id: row.id, name, previousName: existing?.name ?? name });
