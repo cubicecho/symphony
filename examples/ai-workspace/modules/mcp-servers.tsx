@@ -238,7 +238,7 @@ function pairOf(key: string, value: string, isStored: boolean): Pair {
  * @returns It when it is a plain object; otherwise an empty one.
  */
 function recordOf(value: unknown): Record<string, unknown> {
-  const isRecord = typeof value === 'object' && value !== null && !Array.isArray(value);
+  const isRecord = typeof value === 'object' && value !== null && Array.isArray(value) === false;
   return isRecord ? (value as Record<string, unknown>) : {};
 }
 
