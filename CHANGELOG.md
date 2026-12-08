@@ -1,3 +1,21 @@
+# [7.2.0](https://github.com/cubicecho/symphony/compare/v7.1.0...v7.2.0) (2026-12-08)
+
+### Bug Fixes
+
+* **examples:** a create that reached a service turns the ai-workspace dialog into its edit form ([687f814](https://github.com/cubicecho/symphony/commit/687f81459bb677dcf81fc3718c0699c004a21fc9))
+* **examples:** Create waits for mcp-router's servers, which a new workspace starts with ([8f78548](https://github.com/cubicecho/symphony/commit/8f7854876251e8bba4eb251345ecf56a14f5d67e))
+* **examples:** save an empty workspace description as '', in a dialog form ([2306b83](https://github.com/cubicecho/symphony/commit/2306b835740839745e5b940fec9dfdc9c026483f))
+* **examples:** the LLM providers query fits llm-router's cost limit ([9cc3f73](https://github.com/cubicecho/symphony/commit/9cc3f7307b22c8500b4dec446759438f2795caec))
+
+### Features
+
+* **examples:** link a workspace's tools and models in agent-router on save ([cea1f83](https://github.com/cubicecho/symphony/commit/cea1f83610d10c7adca8640ed8c7c61e9fdee100))
+* **examples:** link llm-router as agent-router's provider in one press ([b18f7f9](https://github.com/cubicecho/symphony/commit/b18f7f993ed58d6a088c3017a91f3a8507b09e0e))
+* **examples:** pick a workspace's agents and make its keys in agent-router, and set up agents, in the ai-workspace package ([8c85ef2](https://github.com/cubicecho/symphony/commit/8c85ef2b3ff381a2630fcda948532707e815ea4a))
+* **examples:** pick a workspace's pools, providers and MCP servers in the ai-workspace form ([1b9ed81](https://github.com/cubicecho/symphony/commit/1b9ed8191960bbdf13f47844d5d2b3404666bfa8))
+* **examples:** set up llm-router providers and pools, and mcp-router servers, in the ai-workspace package ([6a10b39](https://github.com/cubicecho/symphony/commit/6a10b397efebaf8a769941f281f8167ef1e4a87d))
+* **examples:** the ai-workspace package as one app in four tabs ([81b0346](https://github.com/cubicecho/symphony/commit/81b034670b668e768ad35520ef67778bcd6e85cc))
+
 # [7.1.0](https://github.com/cubicecho/symphony/compare/v7.0.1...v7.1.0) (2026-12-08)
 
 ### Features
