@@ -1,3 +1,9 @@
+## [7.0.1](https://github.com/cubicecho/symphony/compare/v7.0.0...v7.0.1) (2026-12-08)
+
+### Bug Fixes
+
+* **examples:** the ai-workspace buttons press on onClick ([9d960e9](https://github.com/cubicecho/symphony/commit/9d960e9dbb6cc5220b4340dc97cf5a70bf7d5cbb))
+
 # [7.0.0](https://github.com/cubicecho/symphony/compare/v6.0.0...v7.0.0) (2026-12-08)
 
 * feat(concepts)!: name generated mutations noun first ([0c43f99](https://github.com/cubicecho/symphony/commit/0c43f99eee2e54e7d3fa3cac01125a314f67893b))
