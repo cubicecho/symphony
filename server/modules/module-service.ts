@@ -13,6 +13,7 @@ import {
   ModuleStatus,
   type ModuleUpstream,
   type ModuleUpstreamInput,
+  type PackageOwner,
   type Upstream,
   type UpstreamService,
 } from '../core/services.ts';
@@ -104,6 +105,70 @@ function upstreamRefOf(input: ModuleUpstreamInput): { ref: string; alias: string
     );
   }
   return { ref: input.upstream, alias };
+}
+
+/** The package a module is written for, and the source it shipped, to tell a later local edit by. */
+export interface ModuleOwner extends PackageOwner {
+  sourceHash: string;
+}
+
+/** A module to write, checked and compiled. */
+export interface ModuleWrite {
+  /** Its slug; a module keeps the one it was made with. */
+  slug: string;
+  name: string;
+  description: string;
+  source: string;
+  compile: CompileResult;
+  /** Its upstreams and their aliases, the default first. */
+  upstreams: readonly ModuleUpstream[];
+  /** The module to change, or null for a new one. */
+  existing: Pick<ModuleRow, 'id' | 'version'> | null;
+  /** The package it is written for; left out, the row's owner stays as it is. */
+  owner?: ModuleOwner;
+}
+
+/**
+ * Writes a module and its upstreams, a change bumping its version. It checks nothing: the caller has.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param write - The module.
+ * @returns The module's row.
+ */
+export async function writeModule(db: Database, write: ModuleWrite): Promise<ModuleRow> {
+  const { compile, existing, owner } = write;
+  const ownerValues =
+    owner === undefined
+      ? {}
+      : { packageId: owner.packageId, packageKey: owner.packageKey, packageSourceHash: owner.sourceHash };
+  const values = {
+    name: write.name,
+    description: write.description,
+    source: write.source,
+    compiled: compile.compiled,
+    status: compile.ok ? ModuleStatus.Ready : ModuleStatus.Failed,
+    errors: compile.errors,
+    ...ownerValues,
+  };
+  const [written] =
+    existing === null
+      ? await db
+          .insert(modules)
+          .values({ ...values, slug: write.slug })
+          .returning()
+      : await db
+          .update(modules)
+          .set({ ...values, version: existing.version + 1 })
+          .where(eq(modules.id, existing.id))
+          .returning();
+  if (written === undefined) {
+    throw new Error('The module write returned no row.');
+  }
+  await db.delete(moduleUpstreams).where(eq(moduleUpstreams.moduleId, written.id));
+  await db
+    .insert(moduleUpstreams)
+    .values(write.upstreams.map((one, position) => ({ ...one, moduleId: written.id, position })));
+  return written;
 }
 
 /**
@@ -354,35 +419,10 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
       const { upstreams, compile } = await compileFor(input.upstreams, input.source, fileName);
       const listed = upstreams.map(({ upstream, alias }) => ({ upstreamId: upstream.id, alias }));
       const slug = existing?.slug ?? chosenSlug ?? (await newSlug(name));
-      const values = {
-        name,
-        description: input.description?.trim() ?? existing?.description ?? '',
-        source: input.source,
-        compiled: compile.compiled,
-        status: compile.ok ? ModuleStatus.Ready : ModuleStatus.Failed,
-        errors: compile.errors,
-      };
-      const row = await db.transaction(async (tx) => {
-        const [written] =
-          existing === undefined
-            ? await tx
-                .insert(modules)
-                .values({ ...values, slug })
-                .returning()
-            : await tx
-                .update(modules)
-                .set({ ...values, version: existing.version + 1 })
-                .where(eq(modules.id, existing.id))
-                .returning();
-        if (written === undefined) {
-          throw new Error('The module write returned no row.');
-        }
-        await tx.delete(moduleUpstreams).where(eq(moduleUpstreams.moduleId, written.id));
-        await tx
-          .insert(moduleUpstreams)
-          .values(listed.map((one, position) => ({ ...one, moduleId: written.id, position })));
-        return written;
-      });
+      const description = input.description?.trim() ?? existing?.description ?? '';
+      const source = input.source;
+      const write = { slug, name, description, source, compile, upstreams: listed, existing: existing ?? null };
+      const row = await db.transaction((tx) => writeModule(tx, write));
       console.log(`[modules] saved ${row.name} v${row.version}: ${row.status}`);
       return { module: toRecord(row, listed), compile };
     },
