@@ -172,6 +172,18 @@ export async function writeModule(db: Database, write: ModuleWrite): Promise<Mod
 }
 
 /**
+ * Removes a module; its upstreams and the places it holds on pages go with it. It checks nothing: the caller has.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param id - The module's id.
+ * @returns Whether there was one to remove.
+ */
+export async function removeModule(db: Database, id: string): Promise<boolean> {
+  const removed = await db.delete(modules).where(eq(modules.id, id)).returning({ id: modules.id });
+  return removed.length > 0;
+}
+
+/**
  * Builds the module service.
  *
  * @param deps - The database, the upstreams (for their names and schemas), and the import allowlist.
@@ -432,7 +444,7 @@ export function createModuleService(deps: ModuleServiceDeps, overrides: Partial<
       if (row === undefined) {
         return false;
       }
-      await db.delete(modules).where(eq(modules.id, row.id));
+      await db.transaction((tx) => removeModule(tx, row.id));
       return true;
     },
   };

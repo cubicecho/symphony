@@ -218,6 +218,18 @@ export async function writeConcept(db: Database, write: ConceptWrite): Promise<C
 }
 
 /**
+ * Removes a concept. It checks nothing and announces nothing: the caller announces once its transaction has committed.
+ *
+ * @param db - The database, or a transaction open on it.
+ * @param id - The concept's id.
+ * @returns Whether there was one to remove.
+ */
+export async function removeConcept(db: Database, id: string): Promise<boolean> {
+  const removed = await db.delete(concepts).where(eq(concepts.id, id)).returning({ id: concepts.id });
+  return removed.length > 0;
+}
+
+/**
  * Builds the concept service, and makes stored definitions follow renamed upstreams.
  *
  * @param deps - The database, the upstreams, and the feeds.
@@ -330,7 +342,7 @@ export function createConceptService(deps: ConceptServiceDeps): ConceptService {
       if (row === undefined) {
         return false;
       }
-      await db.delete(concepts).where(eq(concepts.id, row.id));
+      await db.transaction((tx) => removeConcept(tx, row.id));
       console.log(`[concepts] ${row.name}: removed`);
       await deps.changes?.emit({ scope: row.graphId, reason: `concept ${row.name} removed` });
       return true;
