@@ -5,6 +5,7 @@ import { posix } from 'node:path';
 import { z } from 'zod';
 import { MAX_UPSTREAM_NAME_CHARS, UPSTREAM_NAME_PATTERN } from '../core/consts.ts';
 import { badInputWith } from '../core/errors.ts';
+import { PageLayout } from '../core/services.ts';
 import { isSlug } from '../core/slug.ts';
 import { wiringOverrideSchema } from '../gateway/wiring.ts';
 
@@ -86,6 +87,8 @@ const wiringEntrySchema = z.object({
 const pageEntrySchema = z.object({
   key: entityKey,
   title: z.string().min(1),
+  /** Left out: grid. */
+  layout: z.enum([PageLayout.Grid, PageLayout.Tabs]).optional(),
   items: z.array(
     z.object({
       /** A module key. */

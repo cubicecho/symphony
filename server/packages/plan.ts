@@ -9,7 +9,7 @@ import { ConceptValidationError } from '../concepts/subgraph.ts';
 import type { ConceptProblem } from '../concepts/validate.ts';
 import { GRAPH_NAME_PATTERN } from '../core/consts.ts';
 import { GRAPH_DEFAULTS, LAYOUT_DEFAULTS, MODULE_DEFAULTS } from '../core/defaults.ts';
-import { ModuleStatus, type Upstream, type UpstreamService } from '../core/services.ts';
+import { ModuleStatus, PageLayout, type Upstream, type UpstreamService } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
 import {
   concepts,
@@ -146,6 +146,7 @@ export interface PlannedModule extends PlannedEntity {
 export interface PlannedPage extends PlannedEntity {
   slug: string;
   title: string;
+  layout: PageLayout;
   items: { moduleKey: string; columnSpan: number; fullWidth: boolean }[];
 }
 
@@ -827,9 +828,11 @@ async function planPages(
     }
     const moduleKeyOf = (moduleId: string) =>
       plannedModules.find((module) => module.existingId === moduleId)?.key ?? null;
+    const layout = page.layout ?? PageLayout.Grid;
     const isSame =
       existing !== undefined &&
       existing.title === page.title &&
+      existing.layout === layout &&
       isSameJson(
         existing.items.map((item) => ({
           moduleKey: moduleKeyOf(item.moduleId),
@@ -845,6 +848,7 @@ async function planPages(
       existingId: existing?.slug ?? null,
       slug,
       title: page.title,
+      layout,
       items: pageItems,
     };
   });

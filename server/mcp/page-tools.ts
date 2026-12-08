@@ -2,7 +2,7 @@
 
 import type { CallToolResult, McpServer } from '@cubicecho/mcp-host';
 import { z } from 'zod';
-import type { Page, Services } from '../core/services.ts';
+import { type Page, PageLayout, type Services } from '../core/services.ts';
 import { jsonResult } from './answers.ts';
 import { guard } from './tool-kit.ts';
 
@@ -34,7 +34,7 @@ export function registerPageTools(server: McpServer, services: Services): void {
     {
       title: 'Save a page',
       description:
-        'Adds the page with this slug, or retitles the one that has it. Without a slug, adds a new page. Answers the page and its items.',
+        'Adds the page with this slug, or retitles the one that has it, setting its layout when given. Without a slug, adds a new page. Answers the page, its layout and its items.',
       inputSchema: z.object({
         title: z.string().min(1),
         slug: z
@@ -42,11 +42,22 @@ export function registerPageTools(server: McpServer, services: Services): void {
           .min(1)
           .optional()
           .describe('Lower-case words joined by dashes, such as `sales`. `home` is Home.'),
+        layout: z
+          .enum([PageLayout.Grid, PageLayout.Tabs])
+          .optional()
+          .describe(
+            "grid: modules side by side, each at its own width. tabs: one module at a time, a tab each, full width, in the items' order. Left out: an existing page keeps its layout, a new one is grid.",
+          ),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
-    guard('save_page', async ({ title, slug }) => {
-      return pageResult(await services.pages.save(slug === undefined ? { title } : { slug, title }));
+    guard('save_page', async ({ title, slug, layout }) => {
+      const saved = await services.pages.save({
+        title,
+        ...(slug === undefined ? {} : { slug }),
+        ...(layout === undefined ? {} : { layout }),
+      });
+      return pageResult(saved);
     }),
   );
 

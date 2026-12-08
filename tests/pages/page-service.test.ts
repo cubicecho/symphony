@@ -1,4 +1,4 @@
-import { HOME_SLUG, type PageService } from '../../server/core/services.ts';
+import { HOME_SLUG, PageLayout, type PageService } from '../../server/core/services.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { modules, moduleUpstreams, upstreams } from '../../server/db/schema.ts';
 import { createPageService } from '../../server/pages/page-service.ts';
@@ -67,6 +67,22 @@ describe('pages', () => {
   it('retitles Home by its slug, and saves without a slug as add does', async () => {
     expect(await pages.save({ slug: HOME_SLUG, title: 'Start' })).toMatchObject({ slug: HOME_SLUG, title: 'Start' });
     expect((await pages.save({ title: 'Sales' })).slug).toBe('sales-2');
+  });
+
+  it('adds pages as grids, Home included', async () => {
+    expect((await pages.add('Layouts')).layout).toBe(PageLayout.Grid);
+    expect((await pages.find(HOME_SLUG))?.layout).toBe(PageLayout.Grid);
+  });
+
+  it('sets a layout when saved with one, and keeps it when saved without', async () => {
+    const added = await pages.save({ slug: 'tabbed', title: 'Tabbed', layout: PageLayout.Tabs });
+    expect(added.layout).toBe(PageLayout.Tabs);
+    const retitled = await pages.save({ slug: 'tabbed', title: 'Still tabbed' });
+    expect(retitled).toMatchObject({ title: 'Still tabbed', layout: PageLayout.Tabs });
+    const regridded = await pages.save({ slug: 'tabbed', title: 'Still tabbed', layout: PageLayout.Grid });
+    expect(regridded.layout).toBe(PageLayout.Grid);
+    expect((await pages.save({ title: 'New tabs', layout: PageLayout.Tabs })).layout).toBe(PageLayout.Tabs);
+    expect((await pages.save({ slug: 'plain', title: 'Plain' })).layout).toBe(PageLayout.Grid);
   });
 
   it('refuses a slug that is not one', async () => {

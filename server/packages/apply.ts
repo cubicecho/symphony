@@ -164,8 +164,8 @@ export async function applyPlan(db: Database, plan: PackagePlan, owned: OwnedRow
     }
 
     for (const page of plan.pages.filter((one) => one.action !== PackageAction.Unchanged)) {
-      const { slug, title } = page;
-      await writePage(tx, { slug, title, isNew: page.existingId === null, owner: ownerOf(page.key) });
+      const { slug, title, layout } = page;
+      await writePage(tx, { slug, title, layout, isNew: page.existingId === null, owner: ownerOf(page.key) });
       // A package page holds what its manifest places; items a person added to it go with an update.
       const placed = page.items.map(({ moduleKey, columnSpan, fullWidth }) => ({
         moduleId: moduleIds.get(moduleKey) ?? '',

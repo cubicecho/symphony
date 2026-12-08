@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, inArray, isNotNull, or } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
+import { PageLayout } from '../core/services.ts';
 import { slugOf } from '../core/slug.ts';
 import type { Database } from '../db/client.ts';
 import {
@@ -375,6 +376,7 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
     pages: pageRows.map((page) => ({
       key: page.packageKey ?? page.slug,
       title: page.title,
+      ...(page.layout === PageLayout.Grid ? {} : { layout: page.layout }),
       items: placed
         .filter((item) => item.pageSlug === page.slug)
         .map((item) => ({

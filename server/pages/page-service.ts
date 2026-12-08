@@ -5,7 +5,7 @@ import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, count, eq } from 'drizzle-orm';
 import { UUID_PATTERN } from '../core/consts.ts';
 import { LAYOUT_DEFAULTS, type LayoutSettings } from '../core/defaults.ts';
-import { HOME_SLUG, type PackageOwner, type Page, type PageService } from '../core/services.ts';
+import { HOME_SLUG, type PackageOwner, type Page, type PageLayout, type PageService } from '../core/services.ts';
 import { freeSlug, isSlug, slugOf } from '../core/slug.ts';
 import type { Database } from '../db/client.ts';
 import { items, modules, pages } from '../db/schema.ts';
@@ -23,6 +23,8 @@ type ItemRow = typeof items.$inferSelect;
 export interface PageWrite {
   slug: string;
   title: string;
+  /** Left out, an existing page keeps its layout and a new one is a grid. */
+  layout?: PageLayout;
   /** Whether the page is new, and goes last. */
   isNew: boolean;
   /** The package it is written for; left out, the row's owner stays as it is. */
@@ -44,15 +46,16 @@ export interface ItemWrite {
  */
 export async function writePage(db: Database, write: PageWrite): Promise<void> {
   const { slug, title, owner } = write;
+  const layout = write.layout === undefined ? {} : { layout: write.layout };
   if (write.isNew === false) {
     await db
       .update(pages)
-      .set({ title, ...owner })
+      .set({ title, ...layout, ...owner })
       .where(eq(pages.slug, slug));
     return;
   }
   const [counted] = await db.select({ count: count() }).from(pages);
-  await db.insert(pages).values({ slug, title, position: counted?.count ?? 0, ...owner });
+  await db.insert(pages).values({ slug, title, ...layout, position: counted?.count ?? 0, ...owner });
 }
 
 /**
@@ -131,6 +134,7 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
     return {
       slug: row.slug,
       title: row.title,
+      layout: row.layout,
       items: rows.map((item) => ({
         id: item.id,
         moduleId: item.moduleId,
@@ -193,11 +197,28 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
    *
    * @param slug - Its slug, free and checked.
    * @param title - Its title, checked.
+   * @param [layout] - Its layout; left out, a grid.
    * @returns The page.
    */
-  const insertPage = async (slug: string, title: string): Promise<Page> => {
-    await writePage(db, { slug, title, isNew: true });
+  const insertPage = async (slug: string, title: string, layout?: PageLayout): Promise<Page> => {
+    await writePage(db, { slug, title, isNew: true, ...(layout === undefined ? {} : { layout }) });
     return requirePage(slug);
+  };
+
+  /**
+   * Adds a page last, slugged from its title.
+   *
+   * @param title - What the caller gave.
+   * @param [layout] - Its layout; left out, a grid.
+   * @returns The page.
+   * @throws BAD_USER_INPUT for a bad title.
+   */
+  const insertTitled = async (title: string, layout?: PageLayout): Promise<Page> => {
+    const clean = cleanTitle(title);
+    await ensureHome();
+    const existing = await db.select({ slug: pages.slug }).from(pages);
+    const taken = new Set(existing.map((row) => row.slug));
+    return insertPage(freeSlug(slugOf(clean, 'page', MAX_SLUG_CHARS), taken, MAX_SLUG_CHARS), clean, layout);
   };
 
   /**
@@ -270,25 +291,20 @@ export function createPageService(deps: { db: Database }, overrides: Partial<Lay
 
     find: readPage,
 
-    add: async (title) => {
-      const clean = cleanTitle(title);
-      await ensureHome();
-      const existing = await db.select({ slug: pages.slug }).from(pages);
-      const taken = new Set(existing.map((row) => row.slug));
-      return insertPage(freeSlug(slugOf(clean, 'page', MAX_SLUG_CHARS), taken, MAX_SLUG_CHARS), clean);
-    },
+    add: (title) => insertTitled(title),
 
     save: async (input) => {
+      const { layout } = input;
       const title = cleanTitle(input.title);
       if (input.slug === undefined) {
-        return service.add(title);
+        return insertTitled(title, layout);
       }
       const slug = checkSlug(input.slug);
       const existing = await readPage(slug);
       if (existing === null) {
-        return insertPage(slug, title);
+        return insertPage(slug, title, layout);
       }
-      await writePage(db, { slug, title, isNew: false });
+      await writePage(db, { slug, title, isNew: false, ...(layout === undefined ? {} : { layout }) });
       return requirePage(slug);
     },
 

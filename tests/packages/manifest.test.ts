@@ -59,6 +59,17 @@ describe('reading a package', () => {
     expect(() => readPackage(files)).toThrow(expect.objectContaining(refusedWith(/no module "ghost"/)));
   });
 
+  it('reads a page layout, and refuses one that is not grid or tabs', async () => {
+    const tabbed = await withManifest((manifest) => {
+      Object.assign((manifest.pages as object[])[0] ?? {}, { layout: 'tabs' });
+    });
+    expect(readPackage(tabbed).manifest.pages?.[0]?.layout).toBe('tabs');
+    const files = await withManifest((manifest) => {
+      Object.assign((manifest.pages as object[])[0] ?? {}, { layout: 'columns' });
+    });
+    expect(() => readPackage(files)).toThrow(expect.objectContaining(refusedWith(/grid|tabs/)));
+  });
+
   it('refuses a file outside the package', async () => {
     const files = await withManifest((manifest) => {
       (manifest.modules as { file: string }[])[0] = {
