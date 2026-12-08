@@ -24,6 +24,7 @@ import type { StoredHeader } from '../db/schema.ts';
 import { conceptWarnings } from '../gateway/field-conflicts.ts';
 import { graphEndpoint, UNIFIED_ENDPOINT } from '../gateway/unified-names.ts';
 import type { EffectiveWiring, SourceWiring } from '../gateway/wiring.ts';
+import { MIN_SECRET_KEY_CHARS, secretBoxOf } from '../upstreams/secret-box.ts';
 import { PROPOSAL_TYPE_DEFS, withProposalResolvers } from './proposal-schema.ts';
 import { TYPE_DEFS } from './type-defs.ts';
 
@@ -134,6 +135,10 @@ export function buildSchema(): GraphQLSchema {
           maxColumns: LAYOUT_DEFAULTS.maxColumns,
           newItemColumns: LAYOUT_DEFAULTS.newItemColumns,
           maxSourceChars: MODULE_DEFAULTS.maxSourceChars,
+        }),
+        serverStatus: () => ({
+          secretsAvailable: secretBoxOf(process.env) !== null,
+          secretKeyMinChars: MIN_SECRET_KEY_CHARS,
         }),
         graphs: (_: unknown, _args: unknown, ctx: Context) => ctx.graphs.list(),
         graph: (_: unknown, args: { idOrName: string }, ctx: Context) => ctx.graphs.find(args.idOrName),
