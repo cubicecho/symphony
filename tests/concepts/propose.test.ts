@@ -67,6 +67,29 @@ describe('proposeConcepts', () => {
     expect(warehouse?.documents.delete).toBe('mutation ($id: ID!) { deleteAcmeWidget(id: $id) { id } }');
   });
 
+  it('writes the list from a Query field that lists the type, and leaves it out of a member with none', () => {
+    const [catalog, warehouse] = widget.definition.members;
+    expect(catalog?.documents.list).toBe('query { catalogWidgets { id } }');
+    expect(warehouse?.documents.list).toBeUndefined();
+    const reason = widget.reasons.find((one) => one.about === 'warehouse list');
+    expect(reason).toMatchObject({ confidence: Confidence.Low });
+    expect(reason?.reason).toMatch(/lists nothing from warehouse/);
+  });
+
+  it('pages the list by its limit when the field takes one', () => {
+    const sdl = (prefix: string) => `
+      type ${prefix}Box { id: ID! size: Int }
+      type Query { box(id: ID!): ${prefix}Box boxes(limit: Int, offset: Int): [${prefix}Box!]! }
+    `;
+    const [draft] = proposeConcepts(
+      new Map([
+        ['one', buildSchema(sdl(''))],
+        ['two', buildSchema(sdl('Acme'))],
+      ]),
+    ).drafts;
+    expect(draft?.definition.members[0]?.documents.list).toBe('query ($limit: Int) { boxes(limit: $limit) { id } }');
+  });
+
   it('leaves out a write whose required arguments match no field, and says why', () => {
     const [, warehouse] = widget.definition.members;
     expect(warehouse?.documents.create).toBeUndefined();
@@ -128,11 +151,11 @@ describe('proposeConcepts', () => {
     expect(size?.reason).toMatch(/types differ \(Int in one, String in two\).*won't compose/);
   });
 
-  it("warns when a member's own mutations clash with the concept's generated ones", () => {
+  it("warns when a member's own root fields clash with the concept's generated ones", () => {
     const sdl = (prefix: string) => `
       type ${prefix}Box { id: ID! size: Int }
-      type Query { box(id: ID!): ${prefix}Box }
-      type Mutation { deleteBox(id: ID!): Boolean! }
+      type Query { box(id: ID!): ${prefix}Box boxList: [${prefix}Box!]! }
+      type Mutation { boxDelete(id: ID!): Boolean! deleteBox(id: ID!): Boolean! }
     `;
     const [draft] = proposeConcepts(
       new Map([
@@ -142,7 +165,8 @@ describe('proposeConcepts', () => {
     ).drafts;
     const clashes = draft?.reasons.filter((reason) => /would clash/.test(reason.reason)) ?? [];
     expect(clashes.map((reason) => reason.about)).toEqual(['member one', 'member two']);
-    expect(clashes[0]?.reason).toMatch(/one has its own deleteBox/);
+    // drizzle-graphql's verb-first deleteBox is not one of them.
+    expect(clashes[0]?.reason).toMatch(/one has its own boxList, boxDelete,/);
   });
 
   it('declares $id: UUID! where the members type ids with the UUID scalar, as cubicecho APIs do', () => {

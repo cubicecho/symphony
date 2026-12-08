@@ -203,5 +203,5 @@ mutation {
 
 [examples/ai-workspace](../examples/ai-workspace) is one Workspace across agent-router, llm-router and mcp-router,
 stored in each under one shared UUID: three slots, a graph over them, the Workspace concept, a module and a page.
-Its README says how to install it (`github:cubicecho/symphony/examples/ai-workspace@main`) and lists what in
-Symphony still stops it working.
+Its README says how to install it (`github:cubicecho/symphony/examples/ai-workspace@main`) and how the graph
+handles the routers' UUID ids, filter lookups and shared names.

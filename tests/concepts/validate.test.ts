@@ -1,6 +1,6 @@
 import { extendSchema, type GraphQLSchema, parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { type Concept, conceptSchema } from '../../server/concepts/concept.ts';
+import { type Concept, type ConceptOperation, conceptSchema } from '../../server/concepts/concept.ts';
 import { validateConcept, validateConcepts } from '../../server/concepts/validate.ts';
 import { CONCEPT_SCHEMAS, conceptSchemas, teamConcept } from '../fixtures/concept-upstreams.ts';
 
@@ -12,7 +12,7 @@ import { CONCEPT_SCHEMAS, conceptSchemas, teamConcept } from '../fixtures/concep
  * @param text - The new document.
  * @returns The changed concept.
  */
-function withDocument(upstream: string, operation: 'fetch' | 'create' | 'update' | 'delete', text: string): Concept {
+function withDocument(upstream: string, operation: ConceptOperation, text: string): Concept {
   const concept = teamConcept();
   return {
     ...concept,
@@ -233,6 +233,38 @@ describe('validateConcept', () => {
     expect(problems.map((problem) => problem.message)).toContain(
       '"name" is Int here but String in directory\'s create.',
     );
+  });
+
+  it('wants a list to return a list and select each id, binding only $limit as an Int', () => {
+    const notAList = withDocument('directory', 'list', 'query ($id: ID!) { team(id: $id) { slug } }');
+    expect(validateConcept(notAList, CONCEPT_SCHEMAS).map((problem) => problem.message)).toEqual([
+      "A list's root field returns a list of the entities; team does not.",
+      'The list selects each entity\'s id as "id" directly under team; alias the upstream\'s field if it is called something else (id: uuid).',
+      '$id is required but binds nothing: a list binds only $limit. Make it nullable, or give it a default.',
+    ]);
+    const badLimit = withDocument(
+      'directory',
+      'list',
+      'query ($limit: Boolean = true) { teams @include(if: $limit) { id } }',
+    );
+    expect(validateConcept(badLimit, CONCEPT_SCHEMAS)).toEqual([
+      expect.objectContaining({
+        operation: 'list',
+        message: '$limit is declared Int, the number of ids wanted; this one is Boolean.',
+      }),
+    ]);
+  });
+
+  it('lets a member leave its list out', () => {
+    const concept = teamConcept();
+    const unlisted = {
+      ...concept,
+      members: concept.members.map(({ documents: { list: _list, ...documents }, ...member }) => ({
+        ...member,
+        documents,
+      })),
+    };
+    expect(validateConcept(unlisted, CONCEPT_SCHEMAS)).toEqual([]);
   });
 
   it('reports a member whose upstream has no schema', () => {

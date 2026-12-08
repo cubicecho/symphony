@@ -3,7 +3,15 @@
 import { badInput } from '@cubicecho/server-kit/graphql';
 import { GraphQLError, GraphQLScalarType, type GraphQLSchema, Kind, valueFromASTUntyped } from 'graphql';
 import { createSchema } from 'graphql-yoga';
-import { type Concept, ID_FIELD, memberApp, memberArgumentName, memberEnumValue, UUID_SCALAR } from './concept.ts';
+import {
+  type Concept,
+  ID_FIELD,
+  isListable,
+  memberApp,
+  memberArgumentName,
+  memberEnumValue,
+  UUID_SCALAR,
+} from './concept.ts';
 import { createConceptEngine, type ExecuteUpstream, type FieldValues, isRecord } from './engine.ts';
 import { conceptNames, generateConceptSdl, SERVED_CONCEPTS_FIELD } from './generate.ts';
 import { type ConceptProblem, conceptIdType, validateConcepts } from './validate.ts';
@@ -93,7 +101,17 @@ function listArgument(value: unknown): string[] | undefined {
 }
 
 /**
- * Reads an `id: UUID!` argument, which GraphQL has already made sure is there.
+ * Reads an `Int` argument, which GraphQL has already made sure is a whole number.
+ *
+ * @param value - The argument, which may be absent or null.
+ * @returns The number, or undefined when it was left out.
+ */
+function numberArgument(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined;
+}
+
+/**
+ * Reads a required `id` argument (`UUID!`, `ID!` or `String!`), which GraphQL has already made sure is there.
  *
  * @param args - The field's arguments.
  * @returns The id as sent.
@@ -119,10 +137,15 @@ function conceptResolvers(
   // Each member's own fields arrive in an argument named after it; the engine keys them by member name.
   const ownByApp = (args: Record<string, unknown>) =>
     Object.fromEntries(apps.map((app) => [app, fieldValues(args[memberArgumentName(app)])]));
+  const list: FieldResolvers[string] = (_parent, args) =>
+    engine.list({ limit: numberArgument(args.limit), offset: numberArgument(args.offset) });
   return {
     // The enum's values resolve to member names, so the engine never sees `BILLING`.
     app: Object.fromEntries(apps.map((app) => [memberEnumValue(app), app])),
-    query: { [names.query]: (_parent, args) => engine.read(requiredIdArgument(args)) },
+    query: {
+      [names.query]: (_parent, args) => engine.read(requiredIdArgument(args)),
+      ...(isListable(concept) ? { [names.list]: list } : {}),
+    },
     mutation: {
       [names.create]: (_parent, args) =>
         engine.create({
@@ -152,7 +175,7 @@ function conceptResolvers(
  * @param concepts - Concepts that parsed with conceptSchema.
  * @param schemasByUpstream - Each member upstream's schema, by upstream name.
  * @param execute - Sends a request to an upstream by name, such as UpstreamService.execute.
- * @returns The schema: per concept a query, `create`, `update`, `attach` and `delete` mutations.
+ * @returns The schema: per concept a query, a list query, and its create, update, attach and delete mutations.
  * @throws ConceptValidationError when any member document does not fit its upstream's schema.
  */
 export function createConceptSubgraph(

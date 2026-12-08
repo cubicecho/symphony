@@ -15,34 +15,10 @@ import { Input } from '@/components/ui/input';
 import { SwitchField } from '@/components/ui/switch-field';
 import { Textarea } from '@/components/ui/textarea';
 
-// The Workspace concept serves one workspace by id, so the list is the ids each service has, joined.
-const AGENT_IDS = gql.from('agents')`
-  query AgentWorkspaceIds {
-    workspaces(limit: 500) {
-      id
-    }
-  }
-`;
-
-const LLM_IDS = gql.from('llm')`
-  query LlmWorkspaceIds {
-    workspaces(limit: 500) {
-      id
-    }
-  }
-`;
-
-const MCP_IDS = gql.from('mcp')`
-  query McpWorkspaceIds {
-    workspaces(limit: 500) {
-      id
-    }
-  }
-`;
-
-const WORKSPACE = gql`
-  query Workspace($id: UUID!) {
-    workspace(id: $id) {
+// The Workspace concept lists the ids every service has, joined, and reads each from every service.
+const WORKSPACES = gql`
+  query Workspaces {
+    workspaceList(limit: 100) {
       id
       name
       slug
@@ -65,7 +41,7 @@ const CREATE = gql`
     $mcp: WorkspaceMcpOwn
     $in: [WorkspaceApp!]
   ) {
-    createWorkspace(shared: $shared, agents: $agents, llm: $llm, mcp: $mcp, in: $in) {
+    workspaceCreate(shared: $shared, agents: $agents, llm: $llm, mcp: $mcp, in: $in) {
       id
       partial
       results {
@@ -85,7 +61,7 @@ const UPDATE = gql`
     $llm: WorkspaceLlmOwnPatch
     $mcp: WorkspaceMcpOwnPatch
   ) {
-    updateWorkspace(id: $id, shared: $shared, agents: $agents, llm: $llm, mcp: $mcp) {
+    workspaceUpdate(id: $id, shared: $shared, agents: $agents, llm: $llm, mcp: $mcp) {
       id
       partial
       results {
@@ -99,7 +75,7 @@ const UPDATE = gql`
 
 const ATTACH = gql`
   mutation AttachWorkspace($id: UUID!, $app: WorkspaceApp!, $own: JSON) {
-    attachWorkspace(id: $id, app: $app, own: $own) {
+    workspaceAttach(id: $id, app: $app, own: $own) {
       id
       partial
       results {
@@ -113,7 +89,7 @@ const ATTACH = gql`
 
 const DELETE = gql`
   mutation DeleteWorkspace($id: UUID!) {
-    deleteWorkspace(id: $id) {
+    workspaceDelete(id: $id) {
       id
       partial
       results {
@@ -222,9 +198,9 @@ function draftOf(workspace: Workspace): Draft {
 function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onDone: () => void }) {
   const [draft, setDraft] = useState<Draft>(workspace === null ? EMPTY_DRAFT : draftOf(workspace));
   const [error, setError] = useState<string | null>(null);
-  const create = useMutation<{ createWorkspace: WriteResult }>(CREATE);
-  const update = useMutation<{ updateWorkspace: WriteResult }>(UPDATE);
-  const attach = useMutation<{ attachWorkspace: WriteResult }>(ATTACH);
+  const create = useMutation<{ workspaceCreate: WriteResult }>(CREATE);
+  const update = useMutation<{ workspaceUpdate: WriteResult }>(UPDATE);
+  const attach = useMutation<{ workspaceAttach: WriteResult }>(ATTACH);
   const isSaving = create.isPending || update.isPending || attach.isPending;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const toggle = (app: App, isOn: boolean) =>
@@ -240,14 +216,14 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
   // Every write that reached the services, so one that failed somewhere keeps the form open with why.
   const write = async (): Promise<WriteResult[]> => {
     if (workspace === null) {
-      return [(await create.mutate({ shared, ...own, in: draft.apps })).createWorkspace];
+      return [(await create.mutate({ shared, ...own, in: draft.apps })).workspaceCreate];
     }
-    const updated = (await update.mutate({ id: workspace.id, shared, ...own })).updateWorkspace;
+    const updated = (await update.mutate({ id: workspace.id, shared, ...own })).workspaceUpdate;
     const before = draftOf(workspace).apps;
     const added = draft.apps.filter((app) => before.includes(app) === false);
     const ownOf = { AGENTS: own.agents, LLM: own.llm, MCP: own.mcp };
     const attached = await Promise.all(
-      added.map(async (app) => (await attach.mutate({ id: workspace.id, app, own: ownOf[app] })).attachWorkspace),
+      added.map(async (app) => (await attach.mutate({ id: workspace.id, app, own: ownOf[app] })).workspaceAttach),
     );
     return [updated, ...attached];
   };
@@ -362,18 +338,13 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
 }
 
 /**
- * One workspace, read through the concept: its shared fields and where it exists.
+ * One workspace, as the concept reads it: its shared fields and where it exists.
  *
- * @param props - Its id, and what to do to edit it.
+ * @param props - The workspace, and what to do to edit it.
  * @returns The row.
  */
-function WorkspaceRow({ id, onEdit }: { id: string; onEdit: (workspace: Workspace) => void }) {
-  const query = useQuery<{ workspace: Workspace | null }>(WORKSPACE, { variables: { id } });
-  const remove = useMutation<{ deleteWorkspace: WriteResult }>(DELETE);
-  const workspace = query.data?.workspace ?? null;
-  if (workspace === null) {
-    return <LoadState query={query} what="this workspace" record={workspace} notFoundLabel={id} compact />;
-  }
+function WorkspaceRow({ workspace, onEdit }: { workspace: Workspace; onEdit: (workspace: Workspace) => void }) {
+  const remove = useMutation<{ workspaceDelete: WriteResult }>(DELETE);
   const label = (app: App) => APPS.find((one) => one.app === app)?.label ?? app;
   return (
     <ListItem
@@ -398,7 +369,7 @@ function WorkspaceRow({ id, onEdit }: { id: string; onEdit: (workspace: Workspac
             title={`Delete ${workspace.name ?? 'this workspace'}?`}
             description="It is deleted from every service it is in, with what each service keeps under it."
             loading={remove.isPending}
-            onConfirm={() => remove.mutate({ id })}
+            onConfirm={() => remove.mutate({ id: workspace.id })}
           />
         </span>
       }
@@ -414,10 +385,8 @@ function WorkspaceRow({ id, onEdit }: { id: string; onEdit: (workspace: Workspac
  */
 export default function AiWorkspaces() {
   const [editing, setEditing] = useState<Workspace | 'new' | null>(null);
-  const lists = [useQuery<{ workspaces: { id: string }[] }>(AGENT_IDS), useQuery(LLM_IDS), useQuery(MCP_IDS)];
-  const ids = [...new Set(lists.flatMap((one) => one.data?.workspaces ?? []).map((one: { id: string }) => one.id))];
-  // The rung drawn is the worst of the three lists: a failure, then one still loading.
-  const shown = lists.find((one) => one.isError) ?? lists.find((one) => one.isPending) ?? lists[0];
+  const query = useQuery<{ workspaceList: Workspace[] }>(WORKSPACES);
+  const workspaces = query.data?.workspaceList ?? [];
   return (
     <CardLayout
       title="AI workspaces"
@@ -429,15 +398,17 @@ export default function AiWorkspaces() {
             <WorkspaceForm workspace={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />
           )}
           <LoadState
-            query={shown}
+            query={query}
             what="the workspaces"
-            count={ids.length}
+            count={workspaces.length}
             emptySlot={<EmptyState compact title="No workspaces yet." />}
             compact
           />
           <List
             label="Workspaces"
-            contentSlot={ids.map((id) => <WorkspaceRow key={id} id={id} onEdit={setEditing} />)}
+            contentSlot={workspaces.map((workspace) => (
+              <WorkspaceRow key={workspace.id} workspace={workspace} onEdit={setEditing} />
+            ))}
           />
         </div>
       }

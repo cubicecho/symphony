@@ -85,13 +85,13 @@ describe('a concept over members whose ids are UUIDs', () => {
       gateway.runtime,
       /* GraphQL */ `
         mutation ($id: UUID, $shared: TeamShared!, $billing: TeamBillingOwn) {
-          createTeam(id: $id, shared: $shared, billing: $billing, in: [DIRECTORY, BILLING]) { id partial }
+          teamCreate(id: $id, shared: $shared, billing: $billing, in: [DIRECTORY, BILLING]) { id partial }
         }
       `,
       { id: CORE_ID, shared: { slug: 'core', name: 'Core' }, billing: { plan: 'PRO' } },
     );
     expect(create.errors).toBeUndefined();
-    expect(create.data?.createTeam).toEqual({ id: CORE_ID, partial: false });
+    expect(create.data?.teamCreate).toEqual({ id: CORE_ID, partial: false });
 
     const read = await postGraphQL(
       gateway.runtime,

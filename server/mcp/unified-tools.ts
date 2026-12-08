@@ -147,7 +147,7 @@ export function registerUnifiedTools(server: McpServer, services: Services): voi
         definition: z
           .record(z.string(), z.unknown())
           .describe(
-            'The concept as JSON: its name, fields and members, each member with its four documents and optionally `app` (its name in the API) and `createByDefault` (false to leave it out of creates that name no apps), plus an optional `priority` map of field name to the member that serves it.',
+            'The concept as JSON: its name, fields and members, each member with its four documents (and optionally a `list` document, a query that may take $limit: Int and selects the id of each entity, which the `<name>List` query of the concept reads) and optionally `app` (its name in the API) and `createByDefault` (false to leave it out of creates that name no apps), plus an optional `priority` map of field name to the member that serves it.',
           ),
         graph: graphArg.optional().describe('The graph to save it in. May be left out while there is only one.'),
       }),

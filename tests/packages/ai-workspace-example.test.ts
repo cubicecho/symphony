@@ -1,8 +1,7 @@
 // The ai-workspace example package planned against agent-router, llm-router and mcp-router as their committed
-// schemas describe them (tests/fixtures/ai-router). The slots bind and their requirements hold, the module's
-// documents for each service compile, and the Workspace concept validates, so the package installs. Its graph can't
-// serve the concept yet: these tests pin where the wiring and the graphs fall short of the three routers, and are
-// the ones to change once they don't.
+// schemas describe them (tests/fixtures/ai-router). The slots bind and their requirements hold, the Workspace concept
+// validates, the module compiles against the API the concept generates, and the routers and the concept compose as
+// one graph, so the package installs and serves a Workspace across the three.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { buildSchema, type GraphQLSchema, isObjectType } from 'graphql';
@@ -114,29 +113,21 @@ describe('planning the ai-workspace example', () => {
     ]);
   });
 
-  it("compiles the module: each service's documents against its schema, and the graph's parsed until it composes", () => {
+  it('compiles the module, whose documents all go to the graph and are parsed until it composes', () => {
     const [module] = plan.modules;
     expect(module?.compile.errors).toEqual([]);
-    expect(module?.upstreams.map((upstream) => [upstream.alias, upstream.graphKey])).toEqual([
-      ['ai', 'ai'],
-      ['agents', null],
-      ['llm', null],
-      ['mcp', null],
-    ]);
+    expect(module?.upstreams.map((upstream) => [upstream.alias, upstream.graphKey])).toEqual([['ai', 'ai']]);
   });
 
-  it("compiles the module's graph documents against the API the concept generates", async () => {
+  it("compiles the module's documents against the API the concept generates, its list query included", async () => {
     const [concept, module] = [plan.concepts[0], plan.modules[0]];
-    const routerSchemas = new Map(ROUTERS.map((router) => [router.name, buildSchema(sdls.get(router.name) ?? '')]));
     // Generating reads the documents without validating them, so it names what the concept would serve.
-    const conceptApi = buildSchema(generateConceptSdl([conceptSchema.parse(concept?.definition)], routerSchemas));
+    const conceptApi = buildSchema(generateConceptSdl([conceptSchema.parse(concept?.definition)], routerSchemas()));
+    expect(Object.keys(conceptApi.getQueryType()?.getFields() ?? {})).toContain('workspaceList');
     const result = await compileModule({
       source: module?.source ?? '',
       fileName: 'workspaces',
-      upstreams: [
-        { alias: 'ai', schema: conceptApi },
-        ...ROUTERS.map((router) => ({ alias: router.slot, schema: routerSchemas.get(router.name) ?? null })),
-      ],
+      upstreams: [{ alias: 'ai', schema: conceptApi }],
       allowedImports: await loadAllowedImports(),
     });
     expect(result.errors).toEqual([]);
@@ -148,7 +139,7 @@ describe('planning the ai-workspace example', () => {
     expect(plan.problems).toEqual([]);
   });
 
-  it('installs, though its graph cannot serve the concept yet (the gaps below)', async () => {
+  it('installs', async () => {
     const installed = await packages.install({ source: SOURCE });
     expect(installed.package.name).toBe('ai-workspace');
   });
@@ -173,31 +164,40 @@ describe("the Workspace concept's wiring", () => {
   });
 });
 
-// Gap: the concept serves createWorkspace, updateWorkspace and deleteWorkspace, as every router does, with other
-// arguments and results. Wiring renames a member's lookup out of the way, but never its mutations.
-describe("the Workspace concept's API", () => {
-  it("shares three mutation names with each router's", () => {
+// The concept's root fields put the noun first (workspaceCreate, workspaceList), which drizzle-graphql never
+// generates, so they clash with none of the routers' createWorkspace, updateWorkspace, deleteWorkspace and
+// workspaces.
+describe("the concept's generated API beside the routers", () => {
+  it('shares no list or mutation name with any of them', () => {
     const schemas = routerSchemas();
     const conceptApi = buildSchema(generateConceptSdl([conceptSchema.parse(plan.concepts[0]?.definition)], schemas));
-    const conceptMutations = Object.keys(conceptApi.getMutationType()?.getFields() ?? {});
-    const shared = ROUTERS.map((router) => {
-      const routerMutations = schemas.get(router.name)?.getMutationType()?.getFields() ?? {};
-      return conceptMutations.filter((name) => name in routerMutations);
-    });
-    expect(shared).toEqual(ROUTERS.map(() => ['createWorkspace', 'updateWorkspace', 'deleteWorkspace']));
+    const conceptQuery = conceptApi.getQueryType()?.getFields() ?? {};
+    const conceptFields = [
+      // workspace(id:) is left out: wiring renames each member's lookup of that name out of its way.
+      ...Object.keys(conceptQuery).filter((name) => name !== 'workspace'),
+      ...Object.keys(conceptApi.getMutationType()?.getFields() ?? {}),
+    ];
+    for (const schema of schemas.values()) {
+      const routerFields = new Set([
+        ...Object.keys(schema.getQueryType()?.getFields() ?? {}),
+        ...Object.keys(schema.getMutationType()?.getFields() ?? {}),
+      ]);
+      expect(conceptFields.filter((name) => routerFields.has(name))).toEqual([]);
+    }
   });
 });
 
 // The three routers share generated names that mean different things (Provider, deleteProvider, saveWorkspace), and
-// the concept's API shares theirs (createWorkspace). A graph prefixes a clash with its router's name, as the unified
-// API does between graphs (name-clashes.ts), and leaves the Workspace the concept merges, and its lookups, alone.
+// the same generic workspace fields (createWorkspace). A graph prefixes a clash with its router's name, as the
+// unified API does between graphs (name-clashes.ts), and leaves the Workspace the concept merges, and its lookups,
+// alone.
 describe('the three routers in one graph', () => {
   let routerSources: Source[];
   let conceptSource: Source;
 
   beforeAll(() => {
     const concept = conceptSchema.parse(plan.concepts[0]?.definition);
-    const schemas = new Map(ROUTERS.map((router) => [router.name, buildSchema(sdls.get(router.name) ?? '')]));
+    const schemas = routerSchemas();
     const derived = deriveWiring([concept], schemas);
     expect(derived.problems).toEqual([]);
     const conceptShape = buildSchema(generateConceptSdl([concept], schemas));
@@ -233,13 +233,17 @@ describe('the three routers in one graph', () => {
     const mutations = Object.keys(served.getMutationType()?.getFields() ?? {});
     expect(queries).toEqual(expect.arrayContaining(['agentsWorkspace', 'llmWorkspace', 'mcpWorkspace']));
     expect(queries).not.toContain('workspace');
-    expect(mutations).toEqual(
-      expect.arrayContaining(['agentRouterCreateWorkspace', 'llmRouterCreateWorkspace', 'mcpRouterCreateWorkspace']),
-    );
-    expect(mutations).not.toContain('createWorkspace');
     // The oldest router keeps a name; a newer one's is prefixed.
     expect(mutations).toEqual(
-      expect.arrayContaining(['deleteProvider', 'llmRouterDeleteProvider', 'saveWorkspace', 'mcpRouterSaveWorkspace']),
+      expect.arrayContaining([
+        'createWorkspace',
+        'llmRouterCreateWorkspace',
+        'mcpRouterCreateWorkspace',
+        'deleteProvider',
+        'llmRouterDeleteProvider',
+        'saveWorkspace',
+        'mcpRouterSaveWorkspace',
+      ]),
     );
     expect(served.getType('Workspace')).toBeDefined();
   });

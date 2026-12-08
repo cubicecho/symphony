@@ -193,10 +193,10 @@ describe('concepts across upstream renames and removals', () => {
     await gateways.whenIdle();
     const created = await post(
       GRAPH_ENDPOINT,
-      'mutation { createNote(shared: { title: "Renamed" }, in: [FIELD_NOTES]) { partial results { app ok } } }',
+      'mutation { noteCreate(shared: { title: "Renamed" }, in: [FIELD_NOTES]) { partial results { app ok } } }',
     );
     expect(created.body).toEqual({
-      data: { createNote: { partial: false, results: [{ app: MEMO_UPSTREAM, ok: true }] } },
+      data: { noteCreate: { partial: false, results: [{ app: MEMO_UPSTREAM, ok: true }] } },
     });
     const status = await post('/graphql', STATUS);
     expect(status.body.data.graph.status).toMatchObject({ problems: [], warnings: [] });

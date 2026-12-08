@@ -197,21 +197,34 @@ which composes the graphs' _served_ schemas and the upstreams in no graph. `asse
 ## Concepts
 
 A concept (`server/concepts/`) is one entity stored in several upstreams, its members. The concept subgraph serves
-`<name>(id:)` and four mutations per concept, and the gateway merges it with the members on `id`.
+`<name>(id:)`, `<name>List(limit:, offset:)` and four mutations per concept, and the gateway merges it with the
+members on `id`.
 
 - **The id's type.** Composition wants a merged field typed the same in every source, so the concept's `id` takes
   the type its members give the field their fetch selects as `id`, and validation refuses members that differ. For
   cubicecho members that is drizzle-graphql's `UUID` scalar: the concept subgraph then declares `scalar UUID` too,
   and composition merges the declarations into one (`tests/gateway/concepts-uuid.test.ts`). Members typing ids as
   `ID` give `id: ID!`, and no `UUID` scalar appears. Every member document declares `$id` as `UUID!`, `ID!` or
-  `String!`, whichever its argument takes.
-
+  `String!`, whichever its argument takes; the generated query, list and mutations type the id the same way.
 - **The member's lookup.** A member's fetch document names the root field the gateway merges through, which binds
   `$id` and nothing else: as the argument (`team(id: $id)`), or as the one field at each level of an argument's
   input object (drizzle-graphql's `workspace(where: { id: { eq: $id } })`). The merge key's `keyArg` is then the
   dotted path, `where.id.eq`, and the gateway's `@merge` builds `where: { id: { eq: $key.id } }` from it.
-
-- **Where a create lands.** `create<Name>(in:, except:)`: `in` names the apps exactly. Left out, the entity is
+- **Generated names put the noun first:** `teamList`, `teamCreate`, `teamUpdate`, `teamAttach`, `teamDelete`.
+  Members are often generated APIs whose root fields put the verb first (drizzle-graphql's `createTeam`,
+  `updateTeam`, `deleteTeam`) or pluralize the noun (`teams`, `teamsAggregate`), with other arguments and results.
+  A root field two subgraphs both resolve stops the graph composing, and wiring renames a member's lookup but no other
+  root field, so the concept's names must be ones such an API never generates. A namespace object
+  (`mutation { team { create } }`) was not used: its root field still needs a name of its own, the obvious ones
+  (`team`, `teams`) are the members' too, and fields under it run in parallel, not one after another as root
+  mutations do.
+- **Listing.** A member's optional `list` document is a query whose one root field returns a list of the entities,
+  selecting each `id`; it binds only `$limit: Int`. `<name>List` joins the ids every member lists, in member order
+  without repeats, and reads each id on the page from every member, as `<name>(id:)` does, presence included. To
+  fill page `offset`, `limit` it binds each member's `$limit` to `offset + limit`. A member whose list fails is left
+  out; only when every member that lists fails is the list `UPSTREAM_FAILED`. With no list document in any member,
+  the query is not generated. `limit` defaults to 50, at most 100 (`CONCEPT_LIST_DEFAULTS`).
+- **Where a create lands.** `<name>Create(in:, except:)`: `in` names the apps exactly. Left out, the entity is
   created in every member whose `createByDefault` is true (the default), minus those in `except`. A concept whose
   members all keep the default lives across all its apps. Giving both arguments, or ending up with no app, is
   `BAD_USER_INPUT` before any app is called.

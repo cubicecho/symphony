@@ -76,7 +76,7 @@ export function registerProposalTools(server: McpServer, services: Services): vo
         definition: z
           .record(z.string(), z.unknown())
           .describe(
-            'The concept as JSON: its name, fields and members, each member with its four documents (fetch, create, update, delete).',
+            'The concept as JSON: its name, fields and members, each member with its four documents (fetch, create, update, delete) and optionally a list, a query that may take $limit: Int and selects the id of each entity.',
           ),
         graph: graphArg
           .optional()
