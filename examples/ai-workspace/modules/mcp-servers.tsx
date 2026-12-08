@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { gql, useMutation, useQuery } from 'symphony';
 import { CardLayout } from '@/components/card-layout';
 import { Collapsible } from '@/components/collapsible';
-import { Combobox } from '@/components/combobox';
 import { ConfirmButton } from '@/components/confirm-button';
 import { DialogLayout } from '@/components/dialog-layout';
 import { EmptyState } from '@/components/empty-state';
@@ -19,13 +18,12 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Ellipsis, KeyRound, LogOut, Pencil, Plus, RefreshCw, Trash2 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
-import { SearchInput } from '@/components/ui/search-input';
 import { SegmentedButton, SegmentedGroup } from '@/components/ui/segmented';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
-// mcp-router's servers with their live state, and the registries a server can be installed from.
+// mcp-router's servers with their live state.
 const SERVERS = gql`
   query McpServers {
     servers(limit: 200, orderBy: { name: { direction: asc, priority: 1 } }) {
@@ -49,19 +47,6 @@ const SERVERS = gql`
         clientId
         hasClientSecret
       }
-    }
-    registries(limit: 50, orderBy: { name: { direction: asc, priority: 1 } }) {
-      id
-      name
-    }
-  }
-`;
-
-const REGISTRY_SERVERS = gql`
-  query McpRegistryServers($registry: String!, $search: String, $limit: Int) {
-    registryServers(registry: $registry, search: $search, limit: $limit) {
-      nextCursor
-      servers
     }
   }
 `;
@@ -121,10 +106,6 @@ const SIGN_OUT = gql`
 
 /** How often the list is read again, so a server's live state and last error stay current. */
 const REFRESH_SECONDS = 15;
-/** How many registry entries a search shows at first, and how many more each "Show more" adds. */
-const REGISTRY_PAGE = 20;
-/** The most entries mcp-router returns in one page. */
-const REGISTRY_MAX = 500;
 /** Milliseconds in a second. */
 const MS_PER_SECOND = 1000;
 /** The longest name mcp-router takes. */
@@ -137,12 +118,14 @@ const STDIO = 'stdio';
 /** A server reached at an address over streamable HTTP. */
 const STREAMABLE_HTTP = 'streamable-http';
 
-/** Where a new server comes from: a registry, a package, or added by hand as a program or an HTTP address. */
+/**
+ * Where a server comes from: a package, or added by hand as a program or an HTTP address. A server installed from a
+ * registry earlier still says so.
+ */
 const From = { Registry: 'registry', Npm: 'npm', Pypi: 'pypi', Program: 'program', Http: 'http' } as const;
 type From = (typeof From)[keyof typeof From];
 
 const FROM_CHOICES: { value: From; label: string }[] = [
-  { value: From.Registry, label: 'From a registry' },
   { value: From.Npm, label: 'npm' },
   { value: From.Pypi, label: 'PyPI' },
   { value: From.Program, label: 'Program' },
@@ -183,7 +166,6 @@ interface Runtime {
 interface ServersData {
   servers: Server[];
   serverRuntimes: Runtime[];
-  registries: { id: string; name: string }[];
 }
 
 /** How mcp-router reaches a server, read from its `transport`. */
@@ -200,23 +182,6 @@ interface Pair {
   key: string;
   value: string;
   isStored: boolean;
-}
-
-/** One way a registry entry can be installed: one of its packages, or one of its remotes. */
-interface RegistryChoice {
-  /** What `installServer` takes as `packageSelector`: the package's index, or `remote:<index>`. */
-  selector: string;
-  label: string;
-  registryType: string | undefined;
-  envVars: { name: string; value: string; isRequired: boolean }[];
-}
-
-interface RegistryEntry {
-  name: string;
-  title: string | undefined;
-  description: string | undefined;
-  version: string | undefined;
-  choices: RegistryChoice[];
 }
 
 let lastPairId = 0;
@@ -348,21 +313,6 @@ function nameError(name: string): string | null {
 }
 
 /**
- * Suggests a server's name from a registry or package name, as mcp-router does.
- *
- * @param raw - Such as "io.github.owner/repo"; only the part after the last slash is used.
- * @returns The suggestion.
- */
-function suggestName(raw: string): string {
-  const lastSegment = raw.split('/').pop() ?? raw;
-  return lastSegment
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^[^a-z0-9]+/, '')
-    .slice(0, NAME_MAX_CHARS);
-}
-
-/**
  * Builds the record mcp-router stores from a list's rows. A stored row left blank keeps the stored value, a new row
  * left blank is dropped, and a row taken out is gone.
  *
@@ -379,88 +329,6 @@ function recordFromPairs(pairs: Pair[], stored: Record<string, string>): Record<
     })
     .filter((entry): entry is [string, string] => entry[0] !== '' && entry[1] !== undefined && entry[1] !== '');
   return Object.fromEntries(entries);
-}
-
-/**
- * Reads one entry of `registryServers`: `{ server, _meta }` as a registry lists it, or a bare server.
- *
- * @param value - The entry.
- * @returns It, or undefined when it has no name.
- */
-function registryEntryOf(value: unknown): RegistryEntry | undefined {
-  const outer = recordOf(value);
-  const server = outer.server === undefined ? outer : recordOf(outer.server);
-  const name = textOf(server.name);
-  if (name === undefined) {
-    return undefined;
-  }
-  const packages = Array.isArray(server.packages) ? server.packages : [];
-  const remotes = Array.isArray(server.remotes) ? server.remotes : [];
-  const packageChoices = packages.map((raw, index): RegistryChoice => {
-    const pkg = recordOf(raw);
-    const version = textOf(pkg.version);
-    const registryType = textOf(pkg.registryType);
-    const declared = Array.isArray(pkg.environmentVariables) ? pkg.environmentVariables : [];
-    return {
-      selector: String(index),
-      label: `${registryType ?? 'package'}: ${textOf(pkg.identifier) ?? ''}${version === undefined ? '' : `@${version}`}`,
-      registryType,
-      envVars: declared
-        .map(recordOf)
-        .filter((envVar) => typeof envVar.name === 'string')
-        .map((envVar) => ({
-          name: String(envVar.name),
-          value: textOf(envVar.value) ?? textOf(envVar.default) ?? '',
-          isRequired: envVar.isRequired === true,
-        })),
-    };
-  });
-  const remoteChoices = remotes.map(
-    (raw, index): RegistryChoice => ({
-      selector: `remote:${index}`,
-      label: `${textOf(recordOf(raw).type) ?? 'remote'}: ${textOf(recordOf(raw).url) ?? ''}`,
-      registryType: undefined,
-      envVars: [],
-    }),
-  );
-  return {
-    name,
-    title: textOf(server.title),
-    description: textOf(server.description),
-    version: textOf(server.version),
-    choices: [...packageChoices, ...remoteChoices],
-  };
-}
-
-/**
- * Lists a registry page's entries, each name and version once: a registry lists a version again when it is published
- * again.
- *
- * @param servers - The page's raw entries.
- * @returns The entries.
- */
-function registryEntriesOf(servers: unknown[]): RegistryEntry[] {
-  const seen = new Set<string>();
-  return servers
-    .map(registryEntryOf)
-    .filter((entry): entry is RegistryEntry => entry !== undefined)
-    .filter((entry) => {
-      const key = `${entry.name}@${entry.version ?? ''}`;
-      const isNew = seen.has(key) === false;
-      seen.add(key);
-      return isNew;
-    });
-}
-
-/**
- * Picks the choice to start a registry entry's install on, as mcp-router's own UI does.
- *
- * @param entry - The entry.
- * @returns The first npm package, else the first choice; '' when there is nothing to install.
- */
-function defaultSelector(entry: RegistryEntry): string {
-  const npm = entry.choices.find((choice) => choice.registryType === From.Npm);
-  return npm?.selector ?? entry.choices[0]?.selector ?? '';
 }
 
 /**
@@ -615,83 +483,14 @@ function OAuthClientFields({
 }
 
 /**
- * Lists a registry's servers, searched by name, to pick one to install.
+ * Installs a server from npm or PyPI, or adds a program or an HTTP address by hand. A new HTTP server is asked whether
+ * it wants a sign-in, so its row shows it.
  *
- * @param props - The registry, the entry picked, and what to do when one is picked.
- * @returns The search and its results.
- */
-function RegistryPicker({
-  registry,
-  chosen,
-  onChoose,
-}: {
-  registry: string;
-  chosen: RegistryEntry | null;
-  onChoose: (entry: RegistryEntry) => void;
-}) {
-  const [search, setSearch] = useState('');
-  const [limit, setLimit] = useState(REGISTRY_PAGE);
-  const results = useQuery<{ registryServers: { nextCursor: string | null; servers: unknown[] } }>(REGISTRY_SERVERS, {
-    variables: { registry, search: search === '' ? null : search, limit },
-    enabled: registry !== '',
-  });
-  const entries = registryEntriesOf(results.data?.registryServers.servers ?? []);
-  const hasMore = results.data?.registryServers.nextCursor != null && limit < REGISTRY_MAX;
-  return (
-    <div className="flex flex-col gap-2">
-      <SearchInput
-        label="Search the registry"
-        placeholder="Search by name"
-        onSettledText={(text) => {
-          setSearch(text.trim());
-          setLimit(REGISTRY_PAGE);
-        }}
-      />
-      <LoadState
-        query={results}
-        what="the registry's servers"
-        count={entries.length}
-        emptySlot={<EmptyState compact title="Nothing matches." />}
-        compact
-      />
-      <List
-        label="Servers in the registry"
-        contentSlot={entries.map((entry) => (
-          <ListItem
-            key={`${entry.name}@${entry.version ?? ''}`}
-            title={entry.title ?? entry.name}
-            description={entry.description}
-            meta={[entry.name, entry.version].filter(Boolean).join(' · ')}
-            selected={chosen?.name === entry.name && chosen.version === entry.version}
-            onClick={() => onChoose(entry)}
-          />
-        ))}
-      />
-      {hasMore ? (
-        <Button
-          variant="outline"
-          size="sm"
-          content="Show more"
-          loading={results.isLoading}
-          onClick={() => setLimit(Math.min(limit + REGISTRY_PAGE, REGISTRY_MAX))}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * Installs a server from a registry, npm or PyPI, or adds a program or an HTTP address by hand. A new HTTP server is
- * asked whether it wants a sign-in, so its row shows it.
- *
- * @param props - The registries to install from, and what to do when done.
+ * @param props - What to do when done.
  * @returns The dialog.
  */
-function InstallForm({ registries, onDone }: { registries: { id: string; name: string }[]; onDone: () => void }) {
-  const [from, setFrom] = useState<From>(registries.length === 0 ? From.Npm : From.Registry);
-  const [registry, setRegistry] = useState(registries[0]?.name ?? '');
-  const [chosen, setChosen] = useState<RegistryEntry | null>(null);
-  const [selector, setSelector] = useState('');
+function InstallForm({ onDone }: { onDone: () => void }) {
+  const [from, setFrom] = useState<From>(From.Npm);
   const [pkg, setPkg] = useState('');
   const [version, setVersion] = useState('');
   const [command, setCommand] = useState('');
@@ -709,30 +508,9 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
   const isPackage = from === From.Npm || from === From.Pypi;
   const typedName = name.trim();
   const typedNameError = typedName === '' ? null : nameError(typedName);
-  const isChanged =
-    chosen !== null || [pkg, command, args, url, clientId, name].some((value) => value !== '') || env.length > 0;
-
-  const choose = (entry: RegistryEntry) => {
-    const first = defaultSelector(entry);
-    setChosen(entry);
-    pickChoice(entry, first);
-    if (typedName === '') {
-      setName(suggestName(entry.name));
-    }
-  };
-  // The env vars a package declares start as rows, with the registry's value or default where it has one.
-  const pickChoice = (entry: RegistryEntry, next: string) => {
-    setSelector(next);
-    const choice = entry.choices.find((one) => one.selector === next);
-    setEnv((choice?.envVars ?? []).map((envVar) => pairOf(envVar.name, envVar.value, false)));
-  };
-  const chosenChoice = chosen?.choices.find((choice) => choice.selector === selector);
-  const requiredEnv = (chosenChoice?.envVars ?? []).filter((envVar) => envVar.isRequired);
+  const isChanged = [pkg, command, args, url, clientId, name].some((value) => value !== '') || env.length > 0;
 
   const missing = (() => {
-    if (from === From.Registry && chosen === null) {
-      return 'Choose a server from the registry.';
-    }
     if (isPackage && pkg.trim() === '') {
       return 'Name the package.';
     }
@@ -751,14 +529,6 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
   const input = () => {
     const named = typedName === '' ? {} : { name: typedName };
     const envRecord = recordFromPairs(env, {});
-    if (from === From.Registry) {
-      return {
-        ...named,
-        source: { type: From.Registry, registry, serverName: chosen?.name ?? '' },
-        ...(selector === '' ? {} : { packageSelector: selector }),
-        env: envRecord,
-      };
-    }
     if (isPackage) {
       const typedVersion = version.trim();
       return {
@@ -809,7 +579,7 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
       }}
       size="lg"
       title="New server"
-      description="Installing from a registry, npm or PyPI downloads the package, which can take a minute."
+      description="Installing from npm or PyPI downloads the package, which can take a minute."
       hasUnsavedChanges={isChanged && install.isPending === false}
       contentSlot={
         <div className="flex flex-col gap-3">
@@ -820,43 +590,6 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
               </SegmentedButton>
             ))}
           </SegmentedGroup>
-          {from === From.Registry ? (
-            <>
-              <FormField
-                label="Registry"
-                controlSlot={(props) => (
-                  <Combobox
-                    {...props}
-                    options={registries.map((one) => ({ value: one.name, label: one.name }))}
-                    value={registry}
-                    disabled={registries.length === 0}
-                    placeholder={registries.length === 0 ? 'No registries yet' : 'Choose a registry'}
-                    popoverLabel="Registry"
-                    onValueChange={(next) => {
-                      setRegistry(next);
-                      setChosen(null);
-                    }}
-                  />
-                )}
-              />
-              {registry === '' ? null : <RegistryPicker registry={registry} chosen={chosen} onChoose={choose} />}
-              {chosen === null || chosen.choices.length < 2 ? null : (
-                <FormField
-                  label={`Install ${chosen.title ?? chosen.name} as`}
-                  description="Which of its packages or hosted addresses to use."
-                  controlSlot={(props) => (
-                    <Combobox
-                      {...props}
-                      options={chosen.choices.map((choice) => ({ value: choice.selector, label: choice.label }))}
-                      value={selector}
-                      popoverLabel="Package or address"
-                      onValueChange={(next) => pickChoice(chosen, next)}
-                    />
-                  )}
-                />
-              )}
-            </>
-          ) : null}
           {isPackage ? (
             <FieldRow
               contentSlot={[
@@ -961,11 +694,7 @@ function InstallForm({ registries, onDone }: { registries: { id: string; name: s
           {from === From.Http ? null : (
             <PairsField
               label="Environment"
-              description={
-                requiredEnv.length === 0
-                  ? 'Env vars the program is started with.'
-                  : `Env vars the program is started with. It needs ${requiredEnv.map((envVar) => envVar.name).join(', ')}.`
-              }
+              description="Env vars the program is started with."
               keyLabel="Variable"
               addLabel="Add variable"
               pairs={env}
@@ -1361,7 +1090,7 @@ function ServerRow({
 }
 
 /**
- * The MCP servers a workspace picks its tools from: add one from a registry, npm, PyPI, a program or an HTTP address,
+ * The MCP servers a workspace picks its tools from: add one from npm, PyPI, a program or an HTTP address,
  * edit it, turn it on or off, restart or delete it, and see its live state and last error.
  *
  * @returns The module.
@@ -1382,9 +1111,7 @@ export default function McpServers() {
       }
       contentSlot={
         <div className="flex flex-col gap-4">
-          {editing === 'new' ? (
-            <InstallForm registries={query.data?.registries ?? []} onDone={() => setEditing(null)} />
-          ) : null}
+          {editing === 'new' ? <InstallForm onDone={() => setEditing(null)} /> : null}
           {editing === null || editing === 'new' ? null : (
             <EditForm server={editing} runtime={runtimeOf(editing)} onDone={() => setEditing(null)} />
           )}

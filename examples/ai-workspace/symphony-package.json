@@ -102,8 +102,6 @@
         "Mutation.saveWorkspace",
         "SaveWorkspaceInput.id",
         "Query.serverRuntimes",
-        "Query.registries",
-        "Query.registryServers",
         "Mutation.installServer",
         "Mutation.updateServer",
         "Mutation.deleteServer",
@@ -117,7 +115,6 @@
         "ServerRuntime.state",
         "ServerRuntime.lastError",
         "ServerRuntime.oauth",
-        "InstallServerInput.packageSelector",
         "InstallServerInput.oauthClient",
         "EditServerInput.transport",
         "EditServerInput.oauthClient"
@@ -162,7 +159,7 @@
       "key": "mcp-servers",
       "file": "modules/mcp-servers.tsx",
       "name": "Tools",
-      "description": "mcp-router's servers: install from a registry, npm, PyPI, a program or an HTTP address; edit, restart, turn on or off, delete, and check sign-in.",
+      "description": "mcp-router's servers: install from npm, PyPI, a program or an HTTP address; edit, restart, turn on or off, delete, and check sign-in.",
       "upstreams": ["mcp"]
     },
     {

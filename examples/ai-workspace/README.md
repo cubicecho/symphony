@@ -112,8 +112,7 @@ The other three tabs set up what a workspace's sub-tabs choose from:
     ordered targets, each a provider and one of the models it lists now. A pool and its targets save in one
     `savePool`.
 - **Tools** (`modules/mcp-servers.tsx`, slot `mcp`):
-  - **Add** from a registry (searched by name), an npm or PyPI package, a program, or an HTTP address with headers
-    and an optional OAuth client.
+  - **Add** an npm or PyPI package, a program, or an HTTP address with headers and an optional OAuth client.
   - **Each row** shows the server's state, tool count, sign-in and last error, with Edit, Restart, Turn on/off,
     Delete (type its name), and Check sign-in / Sign out.
   - Env and header values are typed into password boxes, and a stored one shows blank: left blank, the value
