@@ -149,6 +149,21 @@ describe('planning the ai-workspace example', () => {
   });
 });
 
+// The concept's mutations put the noun first (workspaceCreate), which drizzle-graphql never generates, so they no
+// longer clash with the routers' createWorkspace, updateWorkspace and deleteWorkspace.
+describe("the concept's generated API beside the routers", () => {
+  it('shares no mutation name with any of them', () => {
+    const [concept] = plan.concepts;
+    const routerSchemas = new Map(ROUTERS.map((router) => [router.name, buildSchema(sdls.get(router.name) ?? '')]));
+    const conceptApi = buildSchema(generateConceptSdl([conceptSchema.parse(concept?.definition)], routerSchemas));
+    const conceptMutations = Object.keys(conceptApi.getMutationType()?.getFields() ?? {});
+    for (const schema of routerSchemas.values()) {
+      const routerMutations = new Set(Object.keys(schema.getMutationType()?.getFields() ?? {}));
+      expect(conceptMutations.filter((name) => routerMutations.has(name))).toEqual([]);
+    }
+  });
+});
+
 // Gap: a graph composes its upstreams as they are, and the three routers share generated names that clash
 // (Provider, deleteProvider, saveWorkspace). In the unified API a clash is prefixed (name-clashes.ts); in a graph it
 // needs a wiring override, which a package can't carry.

@@ -18,7 +18,7 @@ const NOBODY_ID = '00000000-0000-4000-8000-000000000000';
 
 const CREATE = /* GraphQL */ `
   mutation ($id: ID, $shared: TeamShared!, $billing: TeamBillingOwn, $in: [TeamApp!]!) {
-    createTeam(id: $id, shared: $shared, billing: $billing, in: $in) { id partial results { app ok error } }
+    teamCreate(id: $id, shared: $shared, billing: $billing, in: $in) { id partial results { app ok error } }
   }
 `;
 
@@ -30,17 +30,17 @@ const READ = /* GraphQL */ `
 
 const UPDATE = /* GraphQL */ `
   mutation ($id: ID!, $shared: TeamSharedPatch, $billing: TeamBillingOwnPatch) {
-    updateTeam(id: $id, shared: $shared, billing: $billing) { id partial results { app ok error } }
+    teamUpdate(id: $id, shared: $shared, billing: $billing) { id partial results { app ok error } }
   }
 `;
 
 const ATTACH = /* GraphQL */ `
   mutation ($id: ID!, $app: TeamApp!, $own: JSON) {
-    attachTeam(id: $id, app: $app, own: $own) { id partial results { app ok error } }
+    teamAttach(id: $id, app: $app, own: $own) { id partial results { app ok error } }
   }
 `;
 
-const DELETE = 'mutation ($id: ID!) { deleteTeam(id: $id) { id partial results { app ok error } } }';
+const DELETE = 'mutation ($id: ID!) { teamDelete(id: $id) { id partial results { app ok error } } }';
 
 let upstreams: ConceptUpstreams;
 let schema: GraphQLSchema;
@@ -61,7 +61,7 @@ async function run(source: string, variables: Record<string, unknown> = {}): Pro
 /**
  * Creates the team `core` in both upstreams, under CORE_ID.
  *
- * @returns The createTeam payload.
+ * @returns The teamCreate payload.
  */
 function createCore(): Promise<Record<string, unknown>> {
   return run(CREATE, {
@@ -90,7 +90,7 @@ describe('createConceptSubgraph', () => {
 describe('create', () => {
   it('creates in every chosen upstream, each with its own input shape, under one id', async () => {
     const data = await createCore();
-    expect(data.createTeam).toEqual({
+    expect(data.teamCreate).toEqual({
       id: CORE_ID,
       partial: false,
       results: [
@@ -114,7 +114,7 @@ describe('create', () => {
       billing: { plan: 'PRO' },
       in: ['DIRECTORY', 'BILLING'],
     });
-    const { id } = data.createTeam as { id: unknown };
+    const { id } = data.teamCreate as { id: unknown };
     expect(isUuid(id)).toBe(true);
     expect(id).toBe(String(id).toLowerCase());
     expect([...upstreams.teams.keys()]).toEqual([id]);
@@ -127,14 +127,14 @@ describe('create', () => {
       shared: { slug: 'core', name: 'Core' },
       in: ['DIRECTORY'],
     });
-    expect(data.createTeam).toMatchObject({ id: CORE_ID, partial: false });
+    expect(data.teamCreate).toMatchObject({ id: CORE_ID, partial: false });
     expect([...upstreams.teams.keys()]).toEqual([CORE_ID]);
   });
 
   it('reports a partial create when one upstream fails, and keeps what the other wrote', async () => {
     upstreams.billingRefusesOpen = true;
     const data = await createCore();
-    expect(data.createTeam).toMatchObject({
+    expect(data.teamCreate).toMatchObject({
       partial: true,
       results: [
         { app: 'directory', ok: true },
@@ -146,7 +146,7 @@ describe('create', () => {
 
   it('fails a member whose required own fields are missing, without calling it', async () => {
     const data = await run(CREATE, { id: CORE_ID, shared: { slug: 'core', name: 'Core' }, in: ['BILLING'] });
-    expect(data.createTeam).toMatchObject({
+    expect(data.teamCreate).toMatchObject({
       partial: true,
       results: [{ app: 'billing', ok: false, error: 'create needs $plan.' }],
     });
@@ -157,14 +157,14 @@ describe('create', () => {
 describe('create without `in`', () => {
   const CREATE_BY_DEFAULT = /* GraphQL */ `
     mutation ($id: ID, $shared: TeamShared!, $billing: TeamBillingOwn, $in: [TeamApp!], $except: [TeamApp!]) {
-      createTeam(id: $id, shared: $shared, billing: $billing, in: $in, except: $except) { id results { app ok } }
+      teamCreate(id: $id, shared: $shared, billing: $billing, in: $in, except: $except) { id results { app ok } }
     }
   `;
   const core = { id: CORE_ID, shared: { slug: 'core', name: 'Core' }, billing: { plan: 'PRO' } };
 
   it('creates in every member when none opts out', async () => {
     const data = await run(CREATE_BY_DEFAULT, core);
-    expect(data.createTeam).toEqual({
+    expect(data.teamCreate).toEqual({
       id: CORE_ID,
       results: [
         { app: 'directory', ok: true },
@@ -175,7 +175,7 @@ describe('create without `in`', () => {
 
   it('leaves out the members in `except`', async () => {
     const data = await run(CREATE_BY_DEFAULT, { ...core, except: ['BILLING'] });
-    expect(data.createTeam).toEqual({ id: CORE_ID, results: [{ app: 'directory', ok: true }] });
+    expect(data.teamCreate).toEqual({ id: CORE_ID, results: [{ app: 'directory', ok: true }] });
     expect(upstreams.accounts.size).toBe(0);
   });
 
@@ -185,9 +185,9 @@ describe('create without `in`', () => {
     const optedOut = { ...concept, members: [directory, { ...billing, createByDefault: false }] };
     schema = createConceptSubgraph([conceptSchema.parse(optedOut)], CONCEPT_SCHEMAS, upstreams.execute);
     const byDefault = await run(CREATE_BY_DEFAULT, core);
-    expect(byDefault.createTeam).toEqual({ id: CORE_ID, results: [{ app: 'directory', ok: true }] });
+    expect(byDefault.teamCreate).toEqual({ id: CORE_ID, results: [{ app: 'directory', ok: true }] });
     const named = await run(CREATE_BY_DEFAULT, { ...core, id: NOBODY_ID, in: ['BILLING'] });
-    expect(named.createTeam).toEqual({ id: NOBODY_ID, results: [{ app: 'billing', ok: true }] });
+    expect(named.teamCreate).toEqual({ id: NOBODY_ID, results: [{ app: 'billing', ok: true }] });
   });
 
   it.each([
@@ -224,7 +224,7 @@ describe('update', () => {
   it('writes a shared field to every member', async () => {
     await createCore();
     const data = await run(UPDATE, { id: CORE_ID, shared: { name: 'Core Platform' } });
-    expect(data.updateTeam).toMatchObject({
+    expect(data.teamUpdate).toMatchObject({
       id: CORE_ID,
       partial: false,
       results: [{ app: 'directory' }, { app: 'billing' }],
@@ -237,7 +237,7 @@ describe('update', () => {
     await createCore();
     upstreams.calls.length = 0;
     const data = await run(UPDATE, { id: CORE_ID, billing: { plan: 'FREE' } });
-    expect(data.updateTeam).toEqual({
+    expect(data.teamUpdate).toEqual({
       id: CORE_ID,
       partial: false,
       results: [{ app: 'billing', ok: true, error: null }],
@@ -256,7 +256,7 @@ describe('attach', () => {
   it('creates the entity in one more upstream under the same id, copying its shared fields', async () => {
     await run(CREATE, { id: CORE_ID, shared: { slug: 'core', name: 'Core' }, in: ['DIRECTORY'] });
     const data = await run(ATTACH, { id: CORE_ID, app: 'BILLING', own: { plan: 'PRO', limits: { seats: 5 } } });
-    expect(data.attachTeam).toEqual({
+    expect(data.teamAttach).toEqual({
       id: CORE_ID,
       partial: false,
       results: [{ app: 'billing', ok: true, error: null }],
@@ -297,17 +297,17 @@ describe('delete', () => {
         { app: 'billing', ok: true, error: null },
       ],
     };
-    expect((await run(DELETE, { id: CORE_ID })).deleteTeam).toEqual(everywhere);
+    expect((await run(DELETE, { id: CORE_ID })).teamDelete).toEqual(everywhere);
     expect(upstreams.teams.size + upstreams.accounts.size).toBe(0);
     // directory's removeTeam now fails with "No team …"; its fetch then finds nothing, which counts as done.
-    expect((await run(DELETE, { id: CORE_ID })).deleteTeam).toEqual(everywhere);
+    expect((await run(DELETE, { id: CORE_ID })).teamDelete).toEqual(everywhere);
   });
 
   it('fails a member whose delete fails while the entity is still there', async () => {
     await createCore();
     upstreams.unreachable.add('billing');
     const data = await run(DELETE, { id: CORE_ID });
-    expect(data.deleteTeam).toMatchObject({
+    expect(data.teamDelete).toMatchObject({
       partial: true,
       results: [{ ok: true }, { app: 'billing', ok: false, error: 'Could not reach billing.' }],
     });

@@ -84,6 +84,7 @@ export interface ConceptNames {
   writeResult: string;
   shared: string;
   sharedPatch: string;
+  /** Its mutations, noun first: `teamCreate`, and likewise the other three. */
   create: string;
   update: string;
   attach: string;
@@ -96,23 +97,29 @@ export interface ConceptNames {
 /**
  * Names everything generated for a concept, so the generator and the resolvers agree.
  *
- * @param concept - The concept.
+ * The mutations put the noun first (`teamCreate`). Members are often generated APIs, and those put the verb first
+ * (drizzle-graphql's `createTeam`, `updateTeam`, `deleteTeam`), with their own arguments and results. A concept
+ * field of the same name would stop the graph composing: wiring renames a member's lookup out of the way, and no
+ * other root field.
+ *
+ * @param concept - The concept, or just its name.
  * @returns Its type, input and field names.
  */
-export function conceptNames(concept: Concept): ConceptNames {
+export function conceptNames(concept: Pick<Concept, 'name'>): ConceptNames {
   const { name } = concept;
+  const field = lowerFirst(name);
   return {
     type: name,
-    query: lowerFirst(name),
+    query: field,
     app: `${name}App`,
     presence: `${name}Presence`,
     writeResult: `${name}WriteResult`,
     shared: `${name}Shared`,
     sharedPatch: `${name}SharedPatch`,
-    create: `create${name}`,
-    update: `update${name}`,
-    attach: `attach${name}`,
-    delete: `delete${name}`,
+    create: `${field}Create`,
+    update: `${field}Update`,
+    attach: `${field}Attach`,
+    delete: `${field}Delete`,
     own: (app) => `${name}${memberTypeName(app)}Own`,
     ownPatch: (app) => `${name}${memberTypeName(app)}OwnPatch`,
   };

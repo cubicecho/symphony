@@ -196,7 +196,14 @@ which composes the graphs' _served_ schemas and the upstreams in no graph. `asse
 A concept (`server/concepts/`) is one entity stored in several upstreams, its members. The concept subgraph serves
 `<name>(id:)` and four mutations per concept, and the gateway merges it with the members on `id`.
 
-- **Where a create lands.** `create<Name>(in:, except:)`: `in` names the apps exactly. Left out, the entity is
+- **Generated mutations put the noun first:** `teamCreate`, `teamUpdate`, `teamAttach`, `teamDelete`. Members are
+  often generated APIs whose mutations put the verb first (drizzle-graphql's `createTeam`, `updateTeam`,
+  `deleteTeam`), with other arguments and results. A root field two subgraphs both resolve stops the graph
+  composing, and wiring renames a member's lookup but no other root field, so the concept's names must be ones such
+  an API never generates. A namespace object (`mutation { team { create } }`) was not used: its root field still
+  needs a name of its own, the obvious ones (`team`, `teams`) are the members' too, and fields under it run in
+  parallel, not one after another as root mutations do.
+- **Where a create lands.** `<name>Create(in:, except:)`: `in` names the apps exactly. Left out, the entity is
   created in every member whose `createByDefault` is true (the default), minus those in `except`. A concept whose
   members all keep the default lives across all its apps. Giving both arguments, or ending up with no app, is
   `BAD_USER_INPUT` before any app is called.

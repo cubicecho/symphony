@@ -132,7 +132,7 @@ describe('proposeConcepts', () => {
     const sdl = (prefix: string) => `
       type ${prefix}Box { id: ID! size: Int }
       type Query { box(id: ID!): ${prefix}Box }
-      type Mutation { deleteBox(id: ID!): Boolean! }
+      type Mutation { boxDelete(id: ID!): Boolean! deleteBox(id: ID!): Boolean! }
     `;
     const [draft] = proposeConcepts(
       new Map([
@@ -142,7 +142,8 @@ describe('proposeConcepts', () => {
     ).drafts;
     const clashes = draft?.reasons.filter((reason) => /would clash/.test(reason.reason)) ?? [];
     expect(clashes.map((reason) => reason.about)).toEqual(['member one', 'member two']);
-    expect(clashes[0]?.reason).toMatch(/one has its own deleteBox/);
+    // drizzle-graphql's verb-first deleteBox is not one of them.
+    expect(clashes[0]?.reason).toMatch(/one has its own boxDelete,/);
   });
 
   it('proposes nothing from one upstream alone', () => {

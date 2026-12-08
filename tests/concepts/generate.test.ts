@@ -48,30 +48,30 @@ describe('generateConceptSdl', () => {
     const team = schema.getQueryType()?.getFields().team;
     expect(team?.type.toString()).toBe('Team');
     expect(team?.args.map((arg) => `${arg.name}: ${arg.type}`)).toEqual(['id: ID!']);
-    expect(signature('createTeam')).toEqual([
+    expect(signature('teamCreate')).toEqual([
       'id: ID',
       'shared: TeamShared!',
       'billing: TeamBillingOwn',
       'in: [TeamApp!]',
       'except: [TeamApp!]',
     ]);
-    expect(signature('updateTeam')).toEqual(['id: ID!', 'shared: TeamSharedPatch', 'billing: TeamBillingOwnPatch']);
-    expect(signature('attachTeam')).toEqual(['id: ID!', 'app: TeamApp!', 'own: JSON']);
-    expect(signature('deleteTeam')).toEqual(['id: ID!']);
+    expect(signature('teamUpdate')).toEqual(['id: ID!', 'shared: TeamSharedPatch', 'billing: TeamBillingOwnPatch']);
+    expect(signature('teamAttach')).toEqual(['id: ID!', 'app: TeamApp!', 'own: JSON']);
+    expect(signature('teamDelete')).toEqual(['id: ID!']);
   });
 
   it('composes several concepts into one schema without clashes', () => {
     const both = buildSchema(generateConceptSdl([teamConcept(), teamConcept('Squad')], CONCEPT_SCHEMAS));
     const mutations = Object.keys(both.getMutationType()?.getFields() ?? {});
     expect(mutations).toEqual([
-      'createTeam',
-      'updateTeam',
-      'attachTeam',
-      'deleteTeam',
-      'createSquad',
-      'updateSquad',
-      'attachSquad',
-      'deleteSquad',
+      'teamCreate',
+      'teamUpdate',
+      'teamAttach',
+      'teamDelete',
+      'squadCreate',
+      'squadUpdate',
+      'squadAttach',
+      'squadDelete',
     ]);
     expect(both.getType('SquadBilling_Plan')).toBeDefined();
     expect(both.getType('TeamBilling_Plan')).toBeDefined();

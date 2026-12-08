@@ -65,7 +65,7 @@ const CREATE = gql`
     $mcp: WorkspaceMcpOwn
     $in: [WorkspaceApp!]
   ) {
-    createWorkspace(shared: $shared, agents: $agents, llm: $llm, mcp: $mcp, in: $in) {
+    workspaceCreate(shared: $shared, agents: $agents, llm: $llm, mcp: $mcp, in: $in) {
       id
       partial
       results {
@@ -85,7 +85,7 @@ const UPDATE = gql`
     $llm: WorkspaceLlmOwnPatch
     $mcp: WorkspaceMcpOwnPatch
   ) {
-    updateWorkspace(id: $id, shared: $shared, agents: $agents, llm: $llm, mcp: $mcp) {
+    workspaceUpdate(id: $id, shared: $shared, agents: $agents, llm: $llm, mcp: $mcp) {
       id
       partial
       results {
@@ -99,7 +99,7 @@ const UPDATE = gql`
 
 const ATTACH = gql`
   mutation AttachWorkspace($id: ID!, $app: WorkspaceApp!, $own: JSON) {
-    attachWorkspace(id: $id, app: $app, own: $own) {
+    workspaceAttach(id: $id, app: $app, own: $own) {
       id
       partial
       results {
@@ -113,7 +113,7 @@ const ATTACH = gql`
 
 const DELETE = gql`
   mutation DeleteWorkspace($id: ID!) {
-    deleteWorkspace(id: $id) {
+    workspaceDelete(id: $id) {
       id
       partial
       results {
@@ -222,9 +222,9 @@ function draftOf(workspace: Workspace): Draft {
 function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onDone: () => void }) {
   const [draft, setDraft] = useState<Draft>(workspace === null ? EMPTY_DRAFT : draftOf(workspace));
   const [error, setError] = useState<string | null>(null);
-  const create = useMutation<{ createWorkspace: WriteResult }>(CREATE);
-  const update = useMutation<{ updateWorkspace: WriteResult }>(UPDATE);
-  const attach = useMutation<{ attachWorkspace: WriteResult }>(ATTACH);
+  const create = useMutation<{ workspaceCreate: WriteResult }>(CREATE);
+  const update = useMutation<{ workspaceUpdate: WriteResult }>(UPDATE);
+  const attach = useMutation<{ workspaceAttach: WriteResult }>(ATTACH);
   const isSaving = create.isPending || update.isPending || attach.isPending;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const toggle = (app: App, isOn: boolean) =>
@@ -240,14 +240,14 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
   // Every write that reached the services, so one that failed somewhere keeps the form open with why.
   const write = async (): Promise<WriteResult[]> => {
     if (workspace === null) {
-      return [(await create.mutate({ shared, ...own, in: draft.apps })).createWorkspace];
+      return [(await create.mutate({ shared, ...own, in: draft.apps })).workspaceCreate];
     }
-    const updated = (await update.mutate({ id: workspace.id, shared, ...own })).updateWorkspace;
+    const updated = (await update.mutate({ id: workspace.id, shared, ...own })).workspaceUpdate;
     const before = draftOf(workspace).apps;
     const added = draft.apps.filter((app) => before.includes(app) === false);
     const ownOf = { AGENTS: own.agents, LLM: own.llm, MCP: own.mcp };
     const attached = await Promise.all(
-      added.map(async (app) => (await attach.mutate({ id: workspace.id, app, own: ownOf[app] })).attachWorkspace),
+      added.map(async (app) => (await attach.mutate({ id: workspace.id, app, own: ownOf[app] })).workspaceAttach),
     );
     return [updated, ...attached];
   };
@@ -369,7 +369,7 @@ function WorkspaceForm({ workspace, onDone }: { workspace: Workspace | null; onD
  */
 function WorkspaceRow({ id, onEdit }: { id: string; onEdit: (workspace: Workspace) => void }) {
   const query = useQuery<{ workspace: Workspace | null }>(WORKSPACE, { variables: { id } });
-  const remove = useMutation<{ deleteWorkspace: WriteResult }>(DELETE);
+  const remove = useMutation<{ workspaceDelete: WriteResult }>(DELETE);
   const workspace = query.data?.workspace ?? null;
   if (workspace === null) {
     return <LoadState query={query} what="this workspace" record={workspace} notFoundLabel={id} compact />;

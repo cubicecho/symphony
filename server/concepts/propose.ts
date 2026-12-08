@@ -31,6 +31,7 @@ import {
 } from 'graphql';
 import { PROPOSAL_DEFAULTS, type ProposalSettings } from '../core/defaults.ts';
 import { type ConceptField, ConceptOperation, FieldMode, ID_FIELD, ID_VARIABLE } from './concept.ts';
+import { conceptNames } from './generate.ts';
 
 /** How sure the proposer is of one decision. */
 export const Confidence = {
@@ -133,9 +134,6 @@ const WRITE_VERBS: ReadonlyArray<readonly [ConceptOperation, string]> = [
   [ConceptOperation.Update, 'update'],
   [ConceptOperation.Delete, 'delete'],
 ];
-
-/** The verbs of the mutations the concept subgraph generates for each concept (generate.ts conceptNames). */
-const GENERATED_MUTATION_VERBS = ['create', 'update', 'attach', 'delete'];
 
 /** The scalars every schema has: a shared field must be one of these in every member. */
 const BUILT_IN_SCALARS = new Set(specifiedScalarTypes.map((scalar) => scalar.name));
@@ -372,17 +370,16 @@ function typeClashNote(name: string, holders: ReadonlyArray<{ member: ReadyMembe
 
 /**
  * Lists the mutations of a member's upstream that the concept's generated mutations would clash with on the
- * unified API: its own `createWidget` beside the generated `createWidget`, for instance.
+ * unified API: its own `widgetCreate` beside the generated one, for instance.
  *
  * @param member - The member.
  * @param conceptName - The concept's name.
  * @returns The clashing mutation names.
  */
 function generatedNameClashes(member: ReadyMember, conceptName: string): string[] {
+  const names = conceptNames({ name: conceptName });
   const mutations = member.schema.getMutationType()?.getFields() ?? {};
-  return GENERATED_MUTATION_VERBS.map((verb) => `${verb}${conceptName}`).filter(
-    (name) => mutations[name] !== undefined,
-  );
+  return [names.create, names.update, names.attach, names.delete].filter((name) => mutations[name] !== undefined);
 }
 
 /**

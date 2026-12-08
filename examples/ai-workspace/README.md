@@ -41,6 +41,9 @@ Each member uses the routers' generic `workspace(where:)`, `createWorkspace(valu
 and `deleteWorkspace(where:)`, which all three have with the same shape. `createWorkspace` takes an optional `id`,
 which is how the shared UUID gets in.
 
+The concept's mutations are `workspaceCreate`, `workspaceUpdate`, `workspaceAttach` and `workspaceDelete`. Noun
+first, so they never meet the routers' own `createWorkspace`, `updateWorkspace` and `deleteWorkspace`.
+
 ## Install
 
 1. Add the three routers as upstreams, named `agent-router`, `llm-router` and `mcp-router` so the slots bind to them
@@ -101,13 +104,10 @@ These are gaps in Symphony, found while writing this package. Each is pinned by
    concept's through a root field that takes the id as its argument (`workspace(id: $id)`). The routers look one
    up through a filter, `workspace(where: { id: { eq: $id } })`, so no member can be merged: wiring is refused for
    all three.
-3. **The concept's mutations share the routers' names.** The concept serves `createWorkspace`, `updateWorkspace`
-   and `deleteWorkspace`, and so does every router, with other arguments and results. Wiring renames a member's
-   lookup query out of the way, but never its mutations, so the graph can't compose.
-4. **The three routers don't compose as one graph.** Their generated schemas share names that mean different things
+3. **The three routers don't compose as one graph.** Their generated schemas share names that mean different things
    (`Provider`, `deleteProvider`, `saveWorkspace`, and more). The unified API prefixes a clash between graphs, but
    inside a graph a clash needs a wiring override, and a package can't carry one.
-5. **A concept has no list query.** It serves one entity by id, so the module lists the ids each service has (from
+4. **A concept has no list query.** It serves one entity by id, so the module lists the ids each service has (from
    its slot) and reads each through the concept for its fields and presence.
 
 The module itself compiles: its documents for each service against that service's schema, and its graph documents
