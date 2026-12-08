@@ -114,7 +114,7 @@ The workspace form's pickers choose from what each router already has, so the pa
 
 agent-router's `/v1` is OpenAI-compatible, so a client such as min-agent can call a workspace's agents:
 
-1. In **Agents**, add a provider (llm-router, as above) and an agent whose model is one of its models.
+1. In **Agents**, press **Link llm-router**: it makes llm-router agent-router's provider at `http://llm-router:3000/v1`, its address inside the ai-router stack (**Other address…** for another). Then add an agent whose model is one of its models.
 2. In **AI workspaces**, create or edit a workspace, pick the agent under agent-router, save, then **Make key** and
    copy the key.
 3. Point the client at it:

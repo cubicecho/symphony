@@ -101,6 +101,15 @@ const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores, star
 
 const URL_PATTERN = /^https?:\/\/\S+$/;
 
+/**
+ * llm-router as agent-router's provider, at its address inside the ai-router stack: agent-router reaches it there,
+ * not through Symphony. A module cannot learn an upstream's address, so another setup changes it in the form.
+ */
+const LLM_ROUTER: Pick<Provider, 'name' | 'baseUrl'> = { name: 'llm-router', baseUrl: 'http://llm-router:3000/v1' };
+
+/** A provider whose address is llm-router's host, whichever path it takes (`/v1`, or one workspace's `/w/<slug>/v1`). */
+const LLM_ROUTER_HOST = /^https?:\/\/llm-router[:/]/;
+
 interface Provider {
   id: string;
   name: string;
@@ -229,10 +238,18 @@ function documentOf(draft: AgentDraft, agent: Agent | null): AgentDocument {
  * @param props - The provider being edited (null to add one), and what to do when done.
  * @returns The form.
  */
-function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone: () => void }) {
+function ProviderForm({
+  provider,
+  preset,
+  onDone,
+}: {
+  provider: Provider | null;
+  preset?: Pick<Provider, 'name' | 'baseUrl'> | undefined;
+  onDone: () => void;
+}) {
   const [initial] = useState<ProviderDraft>({
-    name: provider?.name ?? '',
-    baseUrl: provider?.baseUrl ?? '',
+    name: provider?.name ?? preset?.name ?? '',
+    baseUrl: provider?.baseUrl ?? preset?.baseUrl ?? '',
     apiKey: '',
   });
   const [draft, setDraft] = useState<ProviderDraft>(initial);
@@ -559,14 +576,57 @@ function AgentRow({ agent, onEdit }: { agent: Agent; onEdit: (agent: Agent) => v
  *
  * @returns The module.
  */
+/**
+ * One press to make llm-router agent-router's provider, at its address in the stack; the form for any other address.
+ *
+ * @param props - What to do to open the provider form at llm-router's address.
+ * @returns The offer.
+ */
+function LinkLlmRouter({ onOtherAddress }: { onOtherAddress: () => void }) {
+  const link = useMutation(SET_PROVIDER);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    setError(null);
+    try {
+      await link.mutate({ ...LLM_ROUTER });
+    } catch (thrown) {
+      setError(messageOf(thrown));
+    }
+  };
+  return (
+    <Alert
+      variant={error === null ? 'info' : 'destructive'}
+      title={error === null ? 'Link llm-router' : 'Not linked'}
+      description={
+        error ??
+        `Makes llm-router agent-router's provider, at ${LLM_ROUTER.baseUrl}: its address inside the ai-router stack. Its pools and providers then serve the agents' models.`
+      }
+      actionSlot={
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" content="Other address…" onClick={onOtherAddress} />
+          <Button
+            variant="info"
+            size="sm"
+            content="Link llm-router"
+            loading={link.isPending}
+            loadingLabel="Linking…"
+            onClick={submit}
+          />
+        </div>
+      }
+    />
+  );
+}
+
 export default function AgentSetup() {
-  const [editingProvider, setEditingProvider] = useState<Provider | 'new' | null>(null);
+  const [editingProvider, setEditingProvider] = useState<Provider | 'new' | 'llm-router' | null>(null);
   const [editingAgent, setEditingAgent] = useState<Agent | 'new' | null>(null);
   const query = useQuery<Setup>(SETUP);
   const providers = query.data?.providers ?? [];
   const agents = query.data?.agents ?? [];
   // Until agent-router answers, LoadState says why, and neither list claims to be empty.
   const isLoaded = query.data !== undefined;
+  const isLinked = providers.some((provider) => LLM_ROUTER_HOST.test(provider.baseUrl));
   return (
     <CardLayout
       title="Agents"
@@ -575,7 +635,8 @@ export default function AgentSetup() {
         <div className="flex flex-col gap-6">
           {editingProvider === null ? null : (
             <ProviderForm
-              provider={editingProvider === 'new' ? null : editingProvider}
+              provider={typeof editingProvider === 'string' ? null : editingProvider}
+              preset={editingProvider === 'llm-router' ? LLM_ROUTER : undefined}
               onDone={() => setEditingProvider(null)}
             />
           )}
@@ -601,16 +662,21 @@ export default function AgentSetup() {
               />
             }
             contentSlot={
-              isLoaded && providers.length === 0 ? (
-                <EmptyState compact title="No providers yet." />
-              ) : (
-                <List
-                  label="Providers"
-                  contentSlot={providers.map((provider) => (
-                    <ProviderRow key={provider.id} provider={provider} onEdit={setEditingProvider} />
-                  ))}
-                />
-              )
+              <div className="flex flex-col gap-3">
+                {isLoaded && isLinked === false ? (
+                  <LinkLlmRouter onOtherAddress={() => setEditingProvider('llm-router')} />
+                ) : null}
+                {isLoaded && providers.length === 0 ? (
+                  <EmptyState compact title="No providers yet." />
+                ) : (
+                  <List
+                    label="Providers"
+                    contentSlot={providers.map((provider) => (
+                      <ProviderRow key={provider.id} provider={provider} onEdit={setEditingProvider} />
+                    ))}
+                  />
+                )}
+              </div>
             }
           />
           <Section
