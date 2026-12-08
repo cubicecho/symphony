@@ -84,9 +84,16 @@ keeps its slot key as its `app` name, so the API the graph serves names it the s
 3. an upstream named as the slot's `suggest.name`;
 4. an upstream named as the slot key.
 
+Each slot of the plan says which of these picked its upstream, as `bindingSource`: `GIVEN`, `STORED`, `SUGGESTED`,
+`SLOT_NAME`, or `NONE` when it is not bound (`given`, `stored`, `suggested`, `slot-name` and `none` in
+`plan_package`). The last two are guesses by name, and the web app marks them so you can check them before installing.
+
 A slot can't bind to a graph or the unified API: graphs are the package's own. To create an upstream a slot
-suggests, add it first (in the web app, or `save_upstream` over MCP), entering its secret there as a Secret
-header, or as a reference to a server variable, `${env:SYMPHONY_UPSTREAM_…}`.
+suggests, add it first (`save_upstream` over MCP), entering its secret there as a Secret header, or as a reference
+to a server variable, `${env:SYMPHONY_UPSTREAM_…}`. In the web app's install dialog, an unbound slot with a
+suggestion has **Create upstream**: it opens the upstream form filled with the suggested name, URL and kind, and a
+blank Secret row for each header it names; once saved, the plan is made again with the slot bound to it. Installing
+never creates an upstream by itself.
 
 ## The plan
 
@@ -111,6 +118,9 @@ A module that does not compile does not block the install: it is stored failing,
 - **Update** fetches the package again from where it was installed, at its ref or a new one. What the new version
   no longer has is deleted, local edits to its modules are overwritten, and its pages hold exactly what the manifest
   places (items you added to a package page go).
+- An installed package's `bindings` keep each slot's `upstreamId` even after that upstream is deleted; its `upstream`
+  is then null, and the package list says which slot lost its upstream. `PackagePlan.installedRef` is the ref the
+  installed package was fetched at, which an update keeps unless given another.
 - **Uninstall** deletes every graph, concept, module and page the package made. Your upstreams stay. It is refused
   while a module from outside the package is written against one of its graphs.
 
@@ -134,7 +144,8 @@ package.
 `exportPackage` (admin API) or `export_package` (MCP) takes modules (by id or slug), pages (by slug; the modules on
 them come too) and concepts (by id), and writes the package: each upstream they read becomes a slot named by the
 alias the modules call it by, with a suggestion naming the upstream, its URL and its header names; each graph becomes
-a package graph. The admin API also returns the files as a `.tar.gz`. Commit them to a repository to share them.
+a package graph. The admin API also returns the files as a `.tar.gz`, with the package's `name` and `version`; the
+web app downloads it as `<name>-<version>.tar.gz`. Commit the files to a repository to share them.
 
 ## Example
 
