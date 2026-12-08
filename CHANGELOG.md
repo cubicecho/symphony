@@ -1,3 +1,25 @@
+# [7.0.0](https://github.com/cubicecho/symphony/compare/v6.0.0...v7.0.0) (2026-12-08)
+
+* feat(concepts)!: name generated mutations noun first ([0c43f99](https://github.com/cubicecho/symphony/commit/0c43f99eee2e54e7d3fa3cac01125a314f67893b))
+
+### Bug Fixes
+
+* **concepts:** mint concept ids as UUIDv7, like cubicecho servers store ([3c7d471](https://github.com/cubicecho/symphony/commit/3c7d4710f48161f3218c0f24bba6767f98f82886))
+* **concepts:** type concept ids as the UUID scalar cubicecho APIs use ([2bbc899](https://github.com/cubicecho/symphony/commit/2bbc899f220c72631f035187a07f6fff4c41cc7a))
+
+### Features
+
+* **concepts:** list a concept's entities across its members ([9c9deb7](https://github.com/cubicecho/symphony/commit/9c9deb7b5cc5a1af56c070eaaad1272a775cd5be))
+* **examples:** ai-workspace package over agent-router, llm-router and mcp-router ([d3cb099](https://github.com/cubicecho/symphony/commit/d3cb09943cd80725706a58f9e373a5357ab5c66b))
+* **graphs:** prefix the names a graph's upstreams share ([5d6c789](https://github.com/cubicecho/symphony/commit/5d6c7892757109ac9e8aab7bbab67588c6ef0670))
+* **packages:** packages carry wiring overrides for their graphs ([38d7c91](https://github.com/cubicecho/symphony/commit/38d7c91d4042690908d9a720a03536470fdd81cf))
+* **wiring:** merge through a lookup that binds $id inside a filter ([6a0ebdb](https://github.com/cubicecho/symphony/commit/6a0ebdb82de14a43734a1b5b779371a166a95077))
+
+### BREAKING CHANGES
+
+* clients calling createX/updateX/attachX/deleteX on a
+  concept must call xCreate/xUpdate/xAttach/xDelete.
+
 # [6.0.0](https://github.com/cubicecho/symphony/compare/v5.0.0...v6.0.0) (2026-12-08)
 
 ### Bug Fixes
