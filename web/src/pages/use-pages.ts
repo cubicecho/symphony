@@ -10,6 +10,8 @@ import {
   type PageFieldsFragment,
   PagesDocument,
   RemoveItemDocument,
+  SavePageDocument,
+  type SavePageInput,
   UpdateItemDocument,
   type UpdateItemInput,
 } from '@/__generated__/graphql';
@@ -77,6 +79,19 @@ export function useAddPage() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (title: string) => (await request(AddPageDocument, { input: { title } })).addPage,
+    onSuccess: (page) => writePage(client, page),
+  });
+}
+
+/**
+ * Retitles a page or changes its layout, by its slug.
+ *
+ * @returns The mutation, taking the slug, the title and the layout.
+ */
+export function useSavePage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: SavePageInput) => (await request(SavePageDocument, { input })).savePage,
     onSuccess: (page) => writePage(client, page),
   });
 }
