@@ -3,6 +3,7 @@
 // validates, the module compiles against the API the concept generates, and the routers and the concept compose as
 // one graph, so the package installs and serves a Workspace across the three.
 import { readFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { buildSchema, type GraphQLSchema, isObjectType } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
@@ -12,6 +13,7 @@ import { generateConceptSdl } from '../../server/concepts/generate.ts';
 import type { PackageService } from '../../server/core/services.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
 import { composeSupergraph } from '../../server/gateway/compose.ts';
+import type { GraphGateways } from '../../server/gateway/graph-gateways.ts';
 import { graphClashWiring } from '../../server/gateway/name-clashes.ts';
 import type { Source } from '../../server/gateway/sources.ts';
 import {
@@ -20,6 +22,7 @@ import {
   deriveWiring,
   sourceWiringFields,
 } from '../../server/gateway/wiring.ts';
+import { createApp } from '../../server/http/app.ts';
 import { loadAllowedImports } from '../../server/modules/allowlist.ts';
 import { compileModule } from '../../server/modules/compile.ts';
 import { createPackageFetcher } from '../../server/packages/fetch.ts';
@@ -48,15 +51,72 @@ function routerSdl(file: string): Promise<string> {
   return readFile(new URL(`../fixtures/ai-router/${file}`, import.meta.url), 'utf-8');
 }
 
+/** One router's workspaces, by id. */
+type WorkspaceRows = Map<string, Record<string, unknown>>;
+
+/** drizzle-graphql's filter on one column, as much of it as the example's documents send. */
+interface WorkspaceFilters {
+  id?: { eq?: string };
+}
+
 /**
- * Serves each router's schema, with no data, at `http://<name>.test/graphql`, so adding it caches its schema.
+ * Resolves the root fields the example's documents use, over one router's workspaces in memory. Like drizzle-graphql,
+ * `where: { id: { eq } }` finds one, and the scalars (`UUID`, `DateTime`) pass through as they are.
+ *
+ * @param rows - The router's workspaces; the mutations change it.
+ * @returns Query and Mutation resolvers.
+ */
+function workspaceResolvers(rows: WorkspaceRows) {
+  const find = (where: WorkspaceFilters | undefined) => rows.get(where?.id?.eq ?? '') ?? null;
+  return {
+    Query: {
+      workspace: (_parent: unknown, args: { where?: WorkspaceFilters }) => find(args.where),
+      workspaces: (_parent: unknown, args: { limit?: number | null; offset?: number | null }) => {
+        const start = args.offset ?? 0;
+        const ordered = [...rows.values()].sort((left, right) => String(left.id).localeCompare(String(right.id)));
+        return ordered.slice(start, args.limit === undefined || args.limit === null ? undefined : start + args.limit);
+      },
+    },
+    Mutation: {
+      createWorkspace: (_parent: unknown, args: { values: Record<string, unknown> }) => {
+        const { id } = args.values;
+        if (typeof id !== 'string') {
+          throw new Error('The example always creates a workspace under its shared UUID.');
+        }
+        const row = { enabled: true, ...args.values };
+        rows.set(id, row);
+        return row;
+      },
+      updateWorkspace: (_parent: unknown, args: { where: WorkspaceFilters; set: Record<string, unknown> }) => {
+        const row = find(args.where);
+        if (row !== null) {
+          Object.assign(row, args.set);
+        }
+        return row;
+      },
+      deleteWorkspace: (_parent: unknown, args: { where: WorkspaceFilters }) => {
+        const row = find(args.where);
+        rows.delete(String(row?.id));
+        return row;
+      },
+    },
+  };
+}
+
+/**
+ * Serves each router's schema at `http://<name>.test/graphql`, over its workspaces in memory, so adding it caches
+ * its schema and the graph can read and write through it.
  *
  * @param sdls - Each router's SDL, by name.
+ * @param rowsOf - Each router's workspaces, by name; a router left out starts empty.
  * @returns A fetch that routes by host name.
  */
-function routerFetch(sdls: ReadonlyMap<string, string>): typeof fetch {
+function routerFetch(sdls: ReadonlyMap<string, string>, rowsOf = new Map<string, WorkspaceRows>()): typeof fetch {
   const servers = new Map(
-    [...sdls].map(([name, sdl]) => [`${name}.test`, createYoga({ schema: createSchema({ typeDefs: sdl }) })]),
+    [...sdls].map(([name, sdl]) => {
+      const resolvers = workspaceResolvers(rowsOf.get(name) ?? new Map());
+      return [`${name}.test`, createYoga({ schema: createSchema({ typeDefs: sdl, resolvers }), logging: false })];
+    }),
   );
   return async (input, init) => {
     const request = new Request(input, init);
@@ -253,5 +313,97 @@ describe('the three routers in one graph', () => {
     const served = buildSchema(supergraph.sdl, { assumeValidSDL: true });
     const workspace = served.getType('Workspace');
     expect(isObjectType(workspace) ? String(workspace.getFields().id?.type) : null).toBe('UUID!');
+  });
+});
+
+// The whole app, as a server runs it: the routers added as upstreams, the package installed from its directory, and
+// a Workspace created and listed through the graph the package made.
+describe('the installed package, served', () => {
+  const rowsOf = new Map<string, WorkspaceRows>(ROUTERS.map((router) => [router.name, new Map()]));
+  let served: OpenedDatabase;
+  let gateways: GraphGateways;
+  let base = '';
+  let close: () => void = () => {};
+
+  /**
+   * Posts one operation to the graph the package made.
+   *
+   * @param query - The document.
+   * @param [variables] - Its variables.
+   * @returns The response body.
+   */
+  async function postGraph(query: string, variables: Record<string, unknown> = {}) {
+    const response = await fetch(`${base}/unified/ai-workspace-ai/graphql`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ query, variables }),
+    });
+    return response.json();
+  }
+
+  beforeAll(async () => {
+    served = await openTestDatabase();
+    const built = createApp({
+      db: served.db,
+      mcpKey: '',
+      fetch: routerFetch(sdls, rowsOf),
+      packageFetcher: createPackageFetcher({ allowLocal: true }),
+    });
+    gateways = built.gateways;
+    for (const router of ROUTERS) {
+      await built.services.upstreams.add({ name: router.name, url: `http://${router.name}.test/graphql`, headers: [] });
+    }
+    const server = built.app.listen(0);
+    await new Promise((resolve) => server.once('listening', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    close = () => server.close();
+    gateways.start();
+    await built.services.packages.install({ source: SOURCE });
+    await gateways.whenIdle();
+  });
+  afterAll(async () => {
+    await gateways.dispose();
+    close();
+    await served.close();
+  });
+
+  it('creates a workspace in all three routers under one id, and lists it present in each', async () => {
+    const created = await postGraph(
+      /* GraphQL */ `
+        mutation ($shared: WorkspaceShared!, $agents: WorkspaceAgentsOwn, $llm: WorkspaceLlmOwn) {
+          workspaceCreate(shared: $shared, agents: $agents, llm: $llm) { id partial results { app ok error } }
+        }
+      `,
+      {
+        shared: { name: 'Research', slug: 'research', description: 'Papers and notes' },
+        agents: { maxConcurrentRuns: 3 },
+        llm: { llmEnabled: false },
+      },
+    );
+    expect(created.errors).toBeUndefined();
+    const { id, partial, results } = created.data.workspaceCreate;
+    expect(partial).toBe(false);
+    expect(results).toEqual(ROUTERS.map((router) => ({ app: router.slot, ok: true, error: null })));
+
+    const stored = ROUTERS.map((router) => rowsOf.get(router.name)?.get(id));
+    expect(stored.map((row) => [row?.id, row?.name, row?.slug])).toEqual(
+      ROUTERS.map(() => [id, 'Research', 'research']),
+    );
+    expect([stored[0]?.maxConcurrentRuns, stored[1]?.enabled, stored[2]?.enabled]).toEqual([3, false, true]);
+
+    const listed = await postGraph(
+      '{ workspaceList(limit: 10) { id name slug description maxConcurrentRuns presence { app status } } }',
+    );
+    expect(listed.errors).toBeUndefined();
+    expect(listed.data.workspaceList).toEqual([
+      {
+        id,
+        name: 'Research',
+        slug: 'research',
+        description: 'Papers and notes',
+        maxConcurrentRuns: 3,
+        presence: ROUTERS.map((router) => ({ app: router.slot.toUpperCase(), status: 'PRESENT' })),
+      },
+    ]);
   });
 });
