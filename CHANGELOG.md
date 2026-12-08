@@ -1,3 +1,29 @@
+# [6.0.0](https://github.com/cubicecho/symphony/compare/v5.0.0...v6.0.0) (2026-12-08)
+
+### Bug Fixes
+
+* backfill module slugs as slugOf makes them, within the longest slug ([8b35661](https://github.com/cubicecho/symphony/commit/8b35661694a44e338337084f6e70548ed0a3a74e))
+* slugs drop accents and stay within their length limit ([8eb1200](https://github.com/cubicecho/symphony/commit/8eb1200f3eb062f0a8ebd88be00c771ba73d4e7b))
+
+### Features
+
+* **db:** packages table, module slugs and upstream aliases ([40e80c6](https://github.com/cubicecho/symphony/commit/40e80c67d496b8b9c8b0381f4e3cb50237420744))
+* **graphql:** serverStatus says whether secret headers can be sealed ([6fa810d](https://github.com/cubicecho/symphony/commit/6fa810d49569e4082426d801d2c69913a6cb9eda))
+* **mcp:** tools to set an instance up and lay out its pages ([5c1a2d6](https://github.com/cubicecho/symphony/commit/5c1a2d6af4c31f6ef347136f0e265492a082f84a))
+* **modules:** upstream aliases and slug upserts ([34002ba](https://github.com/cubicecho/symphony/commit/34002ba5e7222aaf4228cc76dcc637a2c499adc5))
+* **packages:** admin API and MCP tools for packages ([cb98093](https://github.com/cubicecho/symphony/commit/cb98093fa9fee4fd65b1a9b51a0d481789479329))
+* **packages:** fetch, plan, apply, export and uninstall packages ([798a05d](https://github.com/cubicecho/symphony/commit/798a05d33c5e6bcf4de5ea1a1a3a8067181a5e0a))
+* **packages:** tell how a slot was bound, the installed ref, and an export's name ([e217d30](https://github.com/cubicecho/symphony/commit/e217d30dc71ee956072213745dce702d4522f4aa))
+* save upstreams, graphs and pages by name or slug ([b0515b2](https://github.com/cubicecho/symphony/commit/b0515b202882c0a97e00c15ab705e921969e6f80))
+* **web:** create an upstream from a slot's suggestion, and mark guessed bindings ([86fdd6e](https://github.com/cubicecho/symphony/commit/86fdd6e167c573307bd4fe3c227ff9ab52fc2831))
+* **web:** first-run checklist on Home, and a secret-key notice ([3fd60ce](https://github.com/cubicecho/symphony/commit/3fd60ce80c07ebfdffffe631085c60341608e7b8))
+* **web:** package operations, hooks and plan helpers ([bb7cc90](https://github.com/cubicecho/symphony/commit/bb7cc90812a4b39b277bac2185c59ceb942c03be))
+* **web:** Packages page to install, update, uninstall and export packages ([a6537d8](https://github.com/cubicecho/symphony/commit/a6537d87483d3bbd21cb6ae495fc3ad05b139e37))
+
+### BREAKING CHANGES
+
+* **modules:** ModuleRecord.upstreamIds is replaced by
+
 # [5.0.0](https://github.com/cubicecho/symphony/compare/v4.0.0...v5.0.0) (2026-12-05)
 
 * fix!: let header references read only SYMPHONY_UPSTREAM_ variables ([9f0b5a4](https://github.com/cubicecho/symphony/commit/9f0b5a4a032f1a96d0415189c1c079466afec31e))
