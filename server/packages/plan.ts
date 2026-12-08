@@ -6,6 +6,7 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import { type GraphQLSchema, isInputObjectType, isInterfaceType, isObjectType } from 'graphql';
 import { ConceptValidationError } from '../concepts/subgraph.ts';
 import type { ConceptProblem } from '../concepts/validate.ts';
+import { GRAPH_NAME_PATTERN } from '../core/consts.ts';
 import { GRAPH_DEFAULTS, LAYOUT_DEFAULTS, MODULE_DEFAULTS } from '../core/defaults.ts';
 import { ModuleStatus, type Upstream, type UpstreamService } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
@@ -43,9 +44,6 @@ export const PackageEntityKind = {
   Page: 'page',
 } as const;
 export type PackageEntityKind = (typeof PackageEntityKind)[keyof typeof PackageEntityKind];
-
-/** A graph's name is a slug (gateway/graph-service.ts). */
-const GRAPH_NAME = /^[a-z][a-z0-9-]*$/;
 
 /** A slot and the upstream it is bound to. */
 export interface PlannedSlot {
@@ -515,7 +513,7 @@ async function planGraphs(
     const name = graph.name ?? packageSlug(manifest.name, graph.key);
     const existing = owned.graphs.find((row) => row.packageKey === graph.key);
     const upstreamIds = [...new Set(graph.slots.flatMap((slot) => bound.get(slot)?.id ?? []))].sort();
-    const isValid = GRAPH_NAME.test(name) && name.length <= GRAPH_DEFAULTS.maxNameChars;
+    const isValid = GRAPH_NAME_PATTERN.test(name) && name.length <= GRAPH_DEFAULTS.maxNameChars;
     if (isValid === false) {
       problems.push(
         `Graph "${graph.key}": "${name}" is not a graph name (1–${GRAPH_DEFAULTS.maxNameChars} lowercase letters, digits or dashes).`,

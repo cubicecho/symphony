@@ -2,7 +2,7 @@
 
 import { badInput, conflict, notFound } from '@cubicecho/server-kit/graphql';
 import { asc, eq, inArray } from 'drizzle-orm';
-import { UUID_PATTERN } from '../core/consts.ts';
+import { GRAPH_NAME_PATTERN, UUID_PATTERN } from '../core/consts.ts';
 import { GRAPH_DEFAULTS } from '../core/defaults.ts';
 import type { EventFeed } from '../core/events.ts';
 import {
@@ -28,9 +28,6 @@ export interface GraphServiceDeps {
 }
 
 type GraphRow = typeof graphs.$inferSelect;
-
-/** A graph's name is in its URL and prefixes GraphQL names that clash, so it is a slug. */
-const GRAPH_NAME = /^[a-z][a-z0-9-]*$/;
 
 /** A graph to write, checked. */
 export interface GraphWrite {
@@ -121,7 +118,7 @@ export function createGraphService(deps: GraphServiceDeps): GraphService {
    * @throws BAD_USER_INPUT, CONFLICT.
    */
   const checkName = async (name: string, ownId: string | null): Promise<void> => {
-    const isValid = GRAPH_NAME.test(name) && name.length <= GRAPH_DEFAULTS.maxNameChars;
+    const isValid = GRAPH_NAME_PATTERN.test(name) && name.length <= GRAPH_DEFAULTS.maxNameChars;
     if (isValid === false) {
       throw badInput(
         `A graph's name is 1–${GRAPH_DEFAULTS.maxNameChars} lowercase letters, digits or dashes, starting with a letter.`,

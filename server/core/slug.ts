@@ -1,7 +1,5 @@
 // Slugs: the lower-case, dash-joined names pages and modules are found by.
-
-/** What `slugOf` makes: lower-case letters and digits, in words joined by single dashes. */
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+import { SLUG_PATTERN } from './consts.ts';
 
 /**
  * Whether a text is a slug, as `slugOf` would make one.
