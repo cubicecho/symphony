@@ -3,6 +3,7 @@ import { ErrorCode } from '../../server/core/errors.ts';
 import { createEventFeed } from '../../server/core/events.ts';
 import type {
   ConceptService,
+  GraphService,
   SourcesChange,
   UpstreamEvent,
   UpstreamService,
@@ -23,6 +24,7 @@ let opened: OpenedDatabase;
 let upstreams: UpstreamService;
 let concepts: ConceptService;
 let wiring: WiringService;
+let graphs: GraphService;
 let graphId = '';
 const changes: SourcesChange[] = [];
 
@@ -34,7 +36,9 @@ beforeAll(async () => {
     changes.push(change);
   });
   upstreams = createUpstreamService({ db: opened.db, fetch: createMemoUpstream().fetch, events: upstreamEvents });
-  const { graphs, scopes } = createTestScopes(opened.db, upstreams);
+  const scoped = createTestScopes(opened.db, upstreams);
+  graphs = scoped.graphs;
+  const { scopes } = scoped;
   concepts = createConceptService({ db: opened.db, scopes, graphs });
   wiring = createWiringService({ db: opened.db, concepts, scopes, changes: feed, upstreamEvents });
   await upstreams.add({ name: MEMO_UPSTREAM, url: MEMO_URL, headers: [] });
@@ -105,5 +109,37 @@ describe('wiring', () => {
 
   it('says whether there was an override to clear', async () => {
     expect(await wiring.clearOverride(graphId, MEMO_UPSTREAM)).toBe(false);
+  });
+});
+
+describe('names that clash between upstreams in one graph', () => {
+  let pairId = '';
+
+  beforeAll(async () => {
+    // Both serve the memo schema, so every name they have clashes.
+    await upstreams.add({ name: 'old memos', url: 'http://old.test/graphql', headers: [] });
+    await upstreams.add({ name: 'new memos', url: 'http://new.test/graphql', headers: [] });
+    pairId = (await graphs.add({ name: 'memo-pair', upstreams: ['old memos', 'new memos'] })).id;
+  });
+
+  it("are generated wiring: the newer upstream's are prefixed with its name", async () => {
+    const { wiring: effective } = await wiring.effective(pairId);
+    expect(effective.map((one) => one.upstream)).toEqual(['new memos']);
+    expect(effective[0]).toMatchObject({
+      renames: {
+        types: { Memo: 'NewMemosMemo' },
+        fields: { 'Query.memo': 'newMemosMemo', 'Mutation.addMemo': 'newMemosAddMemo' },
+      },
+      origins: { 'type:Memo': 'generated', 'field:Query.memo': 'generated' },
+    });
+  });
+
+  it('can be overridden like any generated rename', async () => {
+    const effective = await wiring.setOverride(pairId, 'new memos', {
+      renames: { types: { Memo: 'Draft' }, fields: { 'Query.memos': null } },
+    });
+    expect(effective.renames.types).toEqual({ Memo: 'Draft' });
+    expect(effective.renames.fields['Query.memos']).toBeUndefined();
+    expect(effective.origins).toMatchObject({ 'type:Memo': 'override' });
   });
 });
