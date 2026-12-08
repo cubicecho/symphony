@@ -209,13 +209,28 @@ export const ModuleStatus = {
 } as const;
 export type ModuleStatus = (typeof ModuleStatus)[keyof typeof ModuleStatus];
 
+/** One upstream a module reads, and what its source calls it. */
+export interface ModuleUpstream {
+  upstreamId: string;
+  /** What `gql.from('<alias>')` in the module's source calls it. Unique within the module. */
+  alias: string;
+}
+
+/**
+ * How a save names one upstream: by id or name, when the source calls it by its name, or with the alias the source
+ * calls it by.
+ */
+export type ModuleUpstreamInput = string | { upstream: string; alias?: string | undefined };
+
 /** A stored module. */
 export interface ModuleRecord {
   id: string;
+  /** Lower-case words joined by dashes; unique. A save without an id finds the module by it. */
+  slug: string;
   name: string;
   description: string;
-  /** The ids of the upstreams it reads, in order: the first is the default, which a plain `gql` document goes to. */
-  upstreamIds: string[];
+  /** The upstreams it reads, in order: the first is the default, which a plain `gql` document goes to. */
+  upstreams: ModuleUpstream[];
   source: string;
   compiled: string | null;
   status: ModuleStatus;
@@ -226,12 +241,17 @@ export interface ModuleRecord {
 
 /** What saving a module takes. */
 export interface SaveModuleInput {
-  /** Left out to create one. */
+  /** The module to update. Left out, the slug finds it, or a new one is made. */
   id?: string;
+  /**
+   * The module's slug. Without an id, the module with this slug is updated, or one is made with it. With an id, it
+   * must be that module's slug. Left out of a new module, it is made from the name.
+   */
+  slug?: string;
   name: string;
   description?: string;
-  /** The upstreams it reads, by id or name, in order: the first is the default. At least one, none twice. */
-  upstreams: string[];
+  /** The upstreams it reads, in order: the first is the default. At least one, none twice, no alias twice. */
+  upstreams: ModuleUpstreamInput[];
   source: string;
 }
 
@@ -248,8 +268,8 @@ export interface ModuleService {
   /**
    * Compiles and stores a module. A source that fails to compile is stored too, with its errors and no code.
    *
-   * @throws NOT_FOUND for an unknown id or upstream, BAD_USER_INPUT for an empty name, no upstreams, one listed twice,
-   * or a source over the limit.
+   * @throws NOT_FOUND for an unknown id or upstream, BAD_USER_INPUT for an empty name, a bad slug or one that is not
+   * the id's, no upstreams, one listed twice, a bad or repeated alias, or a source over the limit.
    */
   save(input: SaveModuleInput): Promise<SavedModule>;
   /** @returns False when there was no such module. */
@@ -257,14 +277,14 @@ export interface ModuleService {
   /**
    * Compiles a source without storing it, against its upstreams' schemas.
    *
-   * @param upstreams - By id or name, in order: the first is the default.
+   * @param upstreams - By id or name, with their aliases, in order: the first is the default.
    * @param source - The TSX.
    * @throws As `save` does for the upstreams and the source.
    */
-  check(upstreams: string[], source: string): Promise<CompileResult>;
+  check(upstreams: ModuleUpstreamInput[], source: string): Promise<CompileResult>;
   /**
    * Compiles every module that reads an upstream (in any position) again against its upstreams' schemas as they are
-   * now, storing the ones whose status or errors changed. Each of those goes up a version, since its compiled code may
+   * now, under the aliases it was saved with, storing the ones whose status or errors changed. Each of those goes up a version, since its compiled code may
    * have changed with it.
    *
    * @param upstream - The upstream's id or name.

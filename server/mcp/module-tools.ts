@@ -3,7 +3,7 @@
 import type { McpServer } from '@cubicecho/mcp-host';
 import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { z } from 'zod';
-import type { Services } from '../core/services.ts';
+import type { ModuleRecord, ModuleUpstreamInput, Services } from '../core/services.ts';
 import type { StoredCompileError } from '../db/schema.ts';
 import { jsonResult, textResult } from './answers.ts';
 import { guard } from './tool-kit.ts';
@@ -17,13 +17,28 @@ const sourceArg = z
   .min(1)
   .describe('The whole TSX file, as `get_module_contract` describes it. Always the full file, never a diff.');
 
+/** One entry of `upstreams`: an upstream by name or id, or one with the alias the source calls it by. */
+const upstreamEntryArg = z.union([
+  z.string().min(1),
+  z.object({
+    upstream: z.string().min(1).describe('The upstream, by name or id.'),
+    alias: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "What gql.from('<alias>') in the source calls it, written as an upstream's name is. Left out, its name.",
+      ),
+  }),
+]);
+
 /** The `upstreams` argument: the module's upstreams in order, the first the default. */
 const upstreamsArg = z
-  .array(z.string().min(1))
+  .array(upstreamEntryArg)
   .min(1)
   .optional()
   .describe(
-    "The upstreams the module reads, by name or id, in order. The first is the default, which a plain gql document goes to; a document for another goes in gql.from('<name>')`…`.",
+    "The upstreams the module reads, in order: each a name or id, or { upstream, alias }. The first is the default, which a plain gql document goes to; a document for another goes in gql.from('<alias>')`…`, where the alias is the upstream's name unless you gave it one.",
   );
 
 /** The older one-upstream argument, still taken. */
@@ -42,7 +57,10 @@ const upstreamArg = z
  * @returns The upstreams, the default first.
  * @throws BAD_USER_INPUT when neither or both are given.
  */
-function upstreamsOf(args: { upstreams?: string[] | undefined; upstream?: string | undefined }): string[] {
+function upstreamsOf(args: {
+  upstreams?: ModuleUpstreamInput[] | undefined;
+  upstream?: string | undefined;
+}): ModuleUpstreamInput[] {
   if (args.upstreams !== undefined && args.upstream !== undefined) {
     throw badInput('Pass `upstreams` (a list) or `upstream` (one name), not both.');
   }
@@ -56,14 +74,17 @@ function upstreamsOf(args: { upstreams?: string[] | undefined; upstream?: string
 }
 
 /**
- * Names a module's upstreams for an answer.
+ * Names a module's upstreams for an answer, with the alias of each the source calls by another name.
  *
- * @param services - The shared services.
- * @param upstreamIds - The module's upstream ids, in order.
- * @returns Their names (the id for one that is gone), in order.
+ * @param module - The module.
+ * @param names - The upstreams' names by id.
+ * @returns `name`, or `name as alias`, in order; the id for an upstream that is gone.
  */
-async function upstreamNames(services: Services, upstreamIds: readonly string[]): Promise<string[]> {
-  return Promise.all(upstreamIds.map(async (id) => (await services.upstreams.find(id))?.name ?? id));
+function upstreamLabels(module: ModuleRecord, names: ReadonlyMap<string, string>): string[] {
+  return module.upstreams.map(({ upstreamId, alias }) => {
+    const name = names.get(upstreamId) ?? upstreamId;
+    return name === alias ? name : `${name} as ${alias}`;
+  });
 }
 
 /**
@@ -118,7 +139,7 @@ export function registerModuleTools(server: McpServer, services: Services): void
     {
       title: 'Submit a module',
       description:
-        'Compiles and stores a module. It is stored even when it fails, with its errors, so pass the returned `id` on every resubmit to update the same module instead of making a new one. When `ok` is true a person can place it on a page in Symphony.',
+        'Compiles and stores a module. It is stored even when it fails, with its errors, so pass the returned `id` (or the same `slug`) on every resubmit to update the same module instead of making a new one. When `ok` is true a person can place it on a page in Symphony.',
       inputSchema: z.object({
         name: z.string().min(1).describe('A short title people see when placing it, such as "Recent orders".'),
         upstreams: upstreamsArg,
@@ -130,16 +151,24 @@ export function registerModuleTools(server: McpServer, services: Services): void
           .min(1)
           .optional()
           .describe('The id from an earlier submit, to update that module. Left out to create one.'),
+        slug: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Lower-case words joined by dashes, such as "recent-orders". Without an id, the module with this slug is updated, or one is made with it. With an id, it must be that module\'s slug.',
+          ),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
-    guard('submit_module', async ({ name, upstreams, upstream, source, description, id }) => {
+    guard('submit_module', async ({ name, upstreams, upstream, source, description, id, slug }) => {
       const { module, compile } = await services.modules.save({
         name,
         upstreams: upstreamsOf({ upstreams, upstream }),
         source,
         ...(description === undefined ? {} : { description }),
         ...(id === undefined ? {} : { id }),
+        ...(slug === undefined ? {} : { slug }),
       });
       const next = compile.ok
         ? 'Next: a person can now place it on a page in Symphony.'
@@ -147,6 +176,7 @@ export function registerModuleTools(server: McpServer, services: Services): void
       const lines = [
         `Saved module "${module.name}".`,
         `id: ${module.id}`,
+        `slug: ${module.slug}`,
         `version: ${module.version}`,
         `status: ${module.status}`,
         `ok: ${compile.ok}`,
@@ -165,7 +195,7 @@ export function registerModuleTools(server: McpServer, services: Services): void
     {
       title: 'List modules',
       description:
-        "Lists the stored modules: id, name, upstreams (in order, the default first), status (`READY` or `FAILED`) and version. `get_module` gives one module's source and errors.",
+        "Lists the stored modules: id, slug, name, upstreams (in order, the default first; `name as alias` where the source calls one by an alias), status (`READY` or `FAILED`) and version. `get_module` gives one module's source and errors.",
       annotations: { readOnlyHint: true },
     },
     guard('list_modules', async () => {
@@ -173,8 +203,9 @@ export function registerModuleTools(server: McpServer, services: Services): void
       const names = new Map(upstreams.map((upstream) => [upstream.id, upstream.name]));
       const rows = modules.map((module) => ({
         id: module.id,
+        slug: module.slug,
         name: module.name,
-        upstreams: module.upstreamIds.map((upstreamId) => names.get(upstreamId) ?? upstreamId),
+        upstreams: upstreamLabels(module, names),
         status: module.status,
         version: module.version,
       }));
@@ -187,7 +218,7 @@ export function registerModuleTools(server: McpServer, services: Services): void
     {
       title: 'Get a module',
       description:
-        'Returns one stored module: its name, upstreams (the default first), status, version, the errors of its last compile, and its full source. Use it to fix or extend a module, then `submit_module` with the same id.',
+        'Returns one stored module: its slug, name, upstreams (the default first, with the alias the source calls each by), status, version, the errors of its last compile, and its full source. Use it to fix or extend a module, then `submit_module` with the same id.',
       inputSchema: z.object({
         id: z.string().min(1).describe("The module's id, from `list_modules` or `submit_module`."),
       }),
@@ -198,10 +229,18 @@ export function registerModuleTools(server: McpServer, services: Services): void
       if (module === null) {
         throw notFound(`No module "${id}". \`list_modules\` lists them.`);
       }
-      const [defaultName, ...others] = await upstreamNames(services, module.upstreamIds);
+      const found = await Promise.all(module.upstreams.map(({ upstreamId }) => services.upstreams.find(upstreamId)));
+      const names = new Map<string, string>();
+      for (const one of found) {
+        if (one !== null) {
+          names.set(one.id, one.name);
+        }
+      }
+      const [defaultName, ...others] = upstreamLabels(module, names);
       const lines = [
         `Module "${module.name}"`,
         `id: ${module.id}`,
+        `slug: ${module.slug}`,
         `upstreams: ${[`${defaultName ?? '(none)'} (default)`, ...others].join(', ')}`,
         `status: ${module.status}`,
         `version: ${module.version}`,

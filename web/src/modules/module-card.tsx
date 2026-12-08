@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { messageOf } from '@/lib/error-message';
 import { loadModule } from './load-module.ts';
-import { ModuleContext, type ModuleScope, moduleScopeOf } from './module-context.ts';
+import { ModuleContext, type ModuleScope, moduleScopeOf, type ScopeUpstream } from './module-context.ts';
 import { type ModuleRouter, ModuleRouterContext, useCardRouter } from './module-router.ts';
 
 /** The module a card draws, as the pages and the editor both hold it. */
@@ -17,13 +17,8 @@ export interface ModuleCardModule {
   status: string;
   /** Where its compiled code is; null while it does not compile. */
   codeUrl: string | null;
-  /** Its upstreams, in order: the first is the default. */
-  upstreams: {
-    /** What `gql.from('<name>')` calls it. */
-    name: string;
-    /** Where it takes GraphQL documents. */
-    proxyPath: string;
-  }[];
+  /** Its upstreams with the aliases its source calls them by, in order: the first is the default. */
+  aliases: ScopeUpstream[];
 }
 
 interface ModuleCardProps {
@@ -67,8 +62,8 @@ function LoadedModule({ module, codeUrl, itemId, router }: LoadedModuleProps) {
     staleTime: Number.POSITIVE_INFINITY,
   });
   const scope = useMemo<ModuleScope>(
-    () => moduleScopeOf(module.id, module.upstreams, itemId),
-    [module.id, module.upstreams, itemId],
+    () => moduleScopeOf(module.id, module.aliases, itemId),
+    [module.id, module.aliases, itemId],
   );
   const cardRouter = useCardRouter(scope.itemId);
 

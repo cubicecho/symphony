@@ -17,7 +17,7 @@ function compile(source: string): Promise<CompileResult> {
   return compileModule({
     source,
     fileName: 'routes-module',
-    upstreams: [{ name: 'shop', schema: null }],
+    upstreams: [{ alias: 'shop', schema: null }],
     allowedImports,
   });
 }
@@ -225,7 +225,7 @@ describe('the contract', () => {
     const result = await compileModule({
       source: example,
       fileName: 'contract-example',
-      upstreams: [{ name: 'shop', schema: null }],
+      upstreams: [{ alias: 'shop', schema: null }],
       allowedImports: new Set([...allowedImports, '@/components/ui/button']),
     });
     expect(example).toContain('<Routes');

@@ -162,13 +162,24 @@ export const TYPE_DEFS = /* GraphQL */ `
     FAILED
   }
 
+  "One upstream a module reads, and the alias its source calls it by."
+  type ModuleUpstream {
+    "What gql.from('<alias>') in the module's source calls the upstream. Unique within the module."
+    alias: String!
+    upstream: Upstream!
+  }
+
   "A UI module: one TSX file over one or more upstreams."
   type Module {
     id: ID!
+    "Lower-case words joined by dashes; unique. A save without an id updates the module with its slug."
+    slug: String!
     name: String!
     description: String!
-    "The upstreams it reads, in order. The first is the default: a plain gql document goes to it, and gql.from('<name>') to another."
+    "The upstreams it reads, in order. The first is the default: a plain gql document goes to it, and gql.from('<alias>') to another."
     upstreams: [Upstream!]!
+    "The same upstreams, in the same order, each with the alias the module's source calls it by."
+    aliases: [ModuleUpstream!]!
     source: String!
     status: ModuleStatus!
     errors: [CompileError!]!
@@ -179,13 +190,25 @@ export const TYPE_DEFS = /* GraphQL */ `
     updatedAt: String!
   }
 
+  "One upstream a saved module reads."
+  input ModuleUpstreamInput {
+    "The upstream's id or name."
+    upstream: ID!
+    "What gql.from('<alias>') in the source calls it, written as an upstream's name is. Left out, its name."
+    alias: String
+  }
+
   input SaveModuleInput {
-    "Left out to create a module."
+    "The module to update. Left out, the slug finds it, or a new module is made."
     id: ID
+    "Lower-case words joined by dashes. Without an id, the module with this slug is updated or made. With one, it must be that module's slug."
+    slug: String
     name: String!
     description: String
-    "The upstreams it reads, in order: the first is the default. At least one, none twice."
-    upstreamIds: [ID!]!
+    "The upstreams it reads, by id or name, in order: the first is the default. Each is called by its name. Pass this or upstreams."
+    upstreamIds: [ID!]
+    "The upstreams it reads, in order, each with the alias its source calls it by: the first is the default. At least one, none twice, no alias twice. Pass this or upstreamIds."
+    upstreams: [ModuleUpstreamInput!]
     source: String!
   }
 

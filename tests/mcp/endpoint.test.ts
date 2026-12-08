@@ -305,7 +305,9 @@ describe.each(BOTH_ERAS)('/mcp, %s era', (_era, connectEra) => {
     expect(fixed).toContain('a person can now place it on a page in Symphony');
 
     const listed = JSON.parse(textOf(await client.callTool({ name: 'list_modules', arguments: {} })));
-    expect(listed).toEqual([{ id: 'm1', name: 'Orders', upstreams: [FAKE_UPSTREAM], status: 'READY', version: 2 }]);
+    expect(listed).toEqual([
+      { id: 'm1', slug: 'module-1', name: 'Orders', upstreams: [FAKE_UPSTREAM], status: 'READY', version: 2 },
+    ]);
     const module = textOf(await client.callTool({ name: 'get_module', arguments: { id: 'm1' } }));
     expect(module).toContain('export default function A() {}');
     expect(module).toContain(`upstreams: ${FAKE_UPSTREAM} (default)`);
@@ -335,6 +337,31 @@ describe.each(BOTH_ERAS)('/mcp, %s era', (_era, connectEra) => {
       expect(result.isError).toBe(true);
     }
     expect(textOf(neither)).toContain('upstreams');
+  });
+
+  it('takes an upstream with an alias, and finds a module by its slug', async () => {
+    const source = 'export default function A() {}';
+    const upstreams = [FAKE_UPSTREAM, { upstream: 'empty', alias: 'spare' }];
+    await client.callTool({ name: 'check_module', arguments: { upstreams, source } });
+    expect(running.calls.checked.at(-1)).toEqual(upstreams);
+    const saved = textOf(
+      await client.callTool({
+        name: 'submit_module',
+        arguments: { slug: 'aliased', name: 'Aliased', upstreams, source },
+      }),
+    );
+    expect(saved).toContain('slug: aliased');
+    const id = /id: (\S+)/.exec(saved)?.[1];
+    const again = textOf(
+      await client.callTool({
+        name: 'submit_module',
+        arguments: { slug: 'aliased', name: 'Aliased', upstreams, source },
+      }),
+    );
+    expect(again).toContain(`id: ${id}`);
+    expect(again).toContain('version: 2');
+    const module = textOf(await client.callTool({ name: 'get_module', arguments: { id } }));
+    expect(module).toContain(`upstreams: ${FAKE_UPSTREAM} (default), empty as spare`);
   });
 
   it('saves, gets and removes a concept, and refuses one with problems', async () => {
