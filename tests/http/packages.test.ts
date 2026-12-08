@@ -1,8 +1,10 @@
 // The admin API's packages over a whole app: plan, install, list, export and uninstall the demo package.
+import { eq } from 'drizzle-orm';
 import { graphql } from 'graphql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Services } from '../../server/core/services.ts';
 import type { OpenedDatabase } from '../../server/db/client.ts';
+import { packages } from '../../server/db/schema.ts';
 import { buildSchema } from '../../server/graphql/schema.ts';
 import { createApp } from '../../server/http/app.ts';
 import { RUNTIME_IMPORTS } from '../../server/modules/allowlist.ts';
@@ -18,18 +20,22 @@ const BINDINGS = [
   { slot: 'directory', upstream: 'dir-api' },
   { slot: 'billing', upstream: 'billing-api' },
 ];
+/** An upstream id nothing has. */
+const GONE_ID = '00000000-0000-7000-8000-000000000000';
 const PLAN = `query($source: String!, $bindings: [PackageBindingInput!]) {
   planPackage(source: $source, bindings: $bindings) {
-    name canApply problems
-    slots { key upstream { name } missing }
+    name canApply problems installedRef
+    slots { key upstream { name } bindingSource missing }
     changes { kind key action locallyModified compileErrors { message } }
   }
 }`;
 const INSTALL = `mutation($source: String!, $bindings: [PackageBindingInput!]) {
-  installPackage(source: $source, bindings: $bindings) { package { name version bindings { slot upstream { name } } } }
+  installPackage(source: $source, bindings: $bindings) {
+    package { name version bindings { slot upstreamId upstream { name } } }
+  }
 }`;
 const EXPORT = `mutation($input: ExportPackageInput!) {
-  exportPackage(input: $input) { manifest files { path } archiveBase64 }
+  exportPackage(input: $input) { name version manifest files { path } archiveBase64 }
 }`;
 
 let opened: OpenedDatabase;
@@ -82,7 +88,11 @@ describe('packages over the admin API', () => {
       name: 'demo',
       canApply: true,
       problems: [],
-      slots: expect.arrayContaining([{ key: 'directory', upstream: { name: 'dir-api' }, missing: [] }]),
+      installedRef: null,
+      slots: expect.arrayContaining([
+        { key: 'directory', upstream: { name: 'dir-api' }, bindingSource: 'GIVEN', missing: [] },
+        { key: 'shop', upstream: { name: 'shop' }, bindingSource: 'SUGGESTED', missing: [] },
+      ]),
       changes: expect.arrayContaining([
         { kind: 'MODULE', key: 'orders', action: 'CREATE', locallyModified: false, compileErrors: [] },
       ]),
@@ -94,7 +104,9 @@ describe('packages over the admin API', () => {
       package: {
         name: 'demo',
         version: '0.1.0',
-        bindings: expect.arrayContaining([{ slot: 'shop', upstream: { name: 'shop' } }]),
+        bindings: expect.arrayContaining([
+          { slot: 'shop', upstreamId: expect.any(String), upstream: { name: 'shop' } },
+        ]),
       },
     });
     const listed = await run('{ packages { name commit } }');
@@ -102,12 +114,29 @@ describe('packages over the admin API', () => {
 
     const exported = await run(EXPORT, { input: { name: 'copy', pages: ['demo-main'] } });
     expect(exported.errors).toBeUndefined();
-    const result = exported.data?.exportPackage as { files: { path: string }[]; archiveBase64: string };
+    const result = exported.data?.exportPackage as {
+      name: string;
+      version: string;
+      files: { path: string }[];
+      archiveBase64: string;
+    };
+    expect([result.name, result.version]).toEqual(['copy', '0.1.0']);
     expect(result.files.map((file) => file.path)).toContain('modules/team-card.tsx');
     expect(Buffer.from(result.archiveBase64, 'base64').subarray(0, 2)).toEqual(Buffer.from([0x1f, 0x8b]));
 
     const removed = await run('mutation { uninstallPackage(name: "demo") }');
     expect(removed.data?.uninstallPackage).toBe(true);
+  });
+
+  it("keeps a binding's upstream id when the upstream is gone", async () => {
+    await run(INSTALL, { source: SOURCE, bindings: BINDINGS });
+    await opened.db
+      .update(packages)
+      .set({ bindings: { shop: GONE_ID } })
+      .where(eq(packages.name, 'demo'));
+    const listed = await run('{ packages { bindings { slot upstreamId upstream { name } } } }');
+    expect(listed.data?.packages).toEqual([{ bindings: [{ slot: 'shop', upstreamId: GONE_ID, upstream: null }] }]);
+    await run('mutation { uninstallPackage(name: "demo") }');
   });
 
   it('refuses an install whose plan has problems, listing them', async () => {

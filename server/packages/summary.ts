@@ -1,7 +1,7 @@
 // A plan as people and agents read it: one flat list of changes, the slots with what they are bound to, and what
 // blocks it. The admin API and the MCP tools both answer with this shape.
 import type { CompileError } from '../modules/compile-result.ts';
-import { PackageAction, PackageEntityKind, type PackagePlan } from './plan.ts';
+import { PackageAction, type PackageBindingSource, PackageEntityKind, type PackagePlan } from './plan.ts';
 
 /** One entity a plan touches. */
 export interface PlanChange {
@@ -25,6 +25,8 @@ export interface PlanSlot {
   /** The bound upstream, or null. */
   upstreamId: string | null;
   upstreamName: string | null;
+  /** How the planner picked the upstream: asked for, kept, guessed from the suggestion or the key, or none. */
+  bindingSource: PackageBindingSource;
   missing: string[];
   problems: string[];
   warnings: string[];
@@ -43,6 +45,8 @@ export interface PlanSummary {
   /** The installed version and commit; null for a first install. */
   installedVersion: string | null;
   installedCommit: string | null;
+  /** The ref the installed package was fetched at; null for a first install or a local directory. */
+  installedRef: string | null;
   /** True when nothing blocks applying it. */
   canApply: boolean;
   slots: PlanSlot[];
@@ -108,6 +112,7 @@ export function summarizePlan(plan: PackagePlan): PlanSummary {
     commit: plan.commit,
     installedVersion: plan.installed?.version ?? null,
     installedCommit: plan.installed?.commit ?? null,
+    installedRef: plan.installed?.ref ?? null,
     canApply: plan.problems.length === 0,
     slots: plan.slots.map((slot) => ({
       key: slot.key,
@@ -115,6 +120,7 @@ export function summarizePlan(plan: PackagePlan): PlanSummary {
       requires: slot.slot.requires ?? [],
       upstreamId: slot.upstream?.id ?? null,
       upstreamName: slot.upstream?.name ?? null,
+      bindingSource: slot.bindingSource,
       missing: slot.missing,
       problems: slot.problems,
       warnings: slot.warnings,

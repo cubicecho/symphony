@@ -14,7 +14,7 @@ import { applyPlan } from '../../server/packages/apply.ts';
 import { createPackageFetcher, type PackageFetcher } from '../../server/packages/fetch.ts';
 import { MANIFEST_FILE } from '../../server/packages/manifest.ts';
 import { createPackageService } from '../../server/packages/package-service.ts';
-import { PackageAction, type PackagePlan, readOwned } from '../../server/packages/plan.ts';
+import { PackageAction, PackageBindingSource, type PackagePlan, readOwned } from '../../server/packages/plan.ts';
 import { createUpstreamService } from '../../server/upstreams/upstream-service.ts';
 import { openTestDatabase } from '../db.ts';
 import { createConceptUpstreams } from '../fixtures/concept-upstreams.ts';
@@ -129,6 +129,16 @@ describe('planning', () => {
     expect(plan.slots.find((slot) => slot.key === 'shop')?.upstream?.name).toBe('shop');
   });
 
+  it('says how each slot was bound: asked for, guessed from its suggestion, or not at all', async () => {
+    const plan = await a.service().plan({ source: SOURCE, bindings: { directory: 'dir-api' } });
+    const sources = Object.fromEntries(plan.slots.map((slot) => [slot.key, slot.bindingSource]));
+    expect(sources).toEqual({
+      shop: PackageBindingSource.Suggested,
+      directory: PackageBindingSource.Given,
+      billing: PackageBindingSource.None,
+    });
+  });
+
   it('reports the required coordinates a bound upstream lacks', async () => {
     const plan = await a.service().plan({ source: SOURCE, bindings: { ...BINDINGS, shop: 'dir-api' } });
     const shop = plan.slots.find((slot) => slot.key === 'shop');
@@ -212,6 +222,7 @@ describe('installing', () => {
     const plan = await a.service().plan({ source: 'demo' });
     expect(plan.problems).toEqual([]);
     expect(new Set(Object.values(actions(plan)))).toEqual(new Set([PackageAction.Unchanged]));
+    expect(new Set(plan.slots.map((slot) => slot.bindingSource))).toEqual(new Set([PackageBindingSource.Stored]));
     await a.service().install({ source: SOURCE });
     expect(await counts(a.opened.db)).toEqual(before);
     expect(before).toMatchObject({ packages: 1, graphs: 1, concepts: 1, modules: 2, pages: 1, items: 2 });

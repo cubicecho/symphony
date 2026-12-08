@@ -44,6 +44,21 @@ export const PackageEntityKind = {
 } as const;
 export type PackageEntityKind = (typeof PackageEntityKind)[keyof typeof PackageEntityKind];
 
+/** How the planner picked a slot's upstream, in the order it tries them. */
+export const PackageBindingSource = {
+  /** The binding asked for. */
+  Given: 'given',
+  /** The binding the installed package has. */
+  Stored: 'stored',
+  /** An upstream named as the slot's suggestion. */
+  Suggested: 'suggested',
+  /** An upstream named as the slot's key. */
+  SlotName: 'slot-name',
+  /** None: the slot is not bound. */
+  None: 'none',
+} as const;
+export type PackageBindingSource = (typeof PackageBindingSource)[keyof typeof PackageBindingSource];
+
 /** A graph's name is a slug (gateway/graph-service.ts). */
 const GRAPH_NAME = /^[a-z][a-z0-9-]*$/;
 
@@ -53,6 +68,8 @@ export interface PlannedSlot {
   slot: ManifestSlot;
   /** The bound upstream; null when no binding was given and none could be guessed. */
   upstream: Upstream | null;
+  /** How the upstream was picked; none when it is not bound. */
+  bindingSource: PackageBindingSource;
   /** The `requires` coordinates the bound upstream's schema lacks. */
   missing: string[];
   /** What stops the install: unbound, bound to something that is not a stored upstream, or missing coordinates. */
@@ -447,11 +464,20 @@ async function planSlots(
     const problems: string[] = [];
     const warnings: string[] = [];
     const given = asked[key];
-    const candidates = given === undefined ? [stored[key], slot.suggest?.name, key] : [given];
+    const candidates =
+      given === undefined
+        ? [
+            { name: stored[key], source: PackageBindingSource.Stored },
+            { name: slot.suggest?.name, source: PackageBindingSource.Suggested },
+            { name: key, source: PackageBindingSource.SlotName },
+          ]
+        : [{ name: given, source: PackageBindingSource.Given }];
     let upstream: Upstream | null = null;
+    let bindingSource: PackageBindingSource = PackageBindingSource.None;
     for (const candidate of candidates) {
-      upstream = candidate === undefined ? null : await deps.upstreams.find(candidate);
+      upstream = candidate.name === undefined ? null : await deps.upstreams.find(candidate.name);
       if (upstream !== null) {
+        bindingSource = candidate.source;
         break;
       }
     }
@@ -466,6 +492,7 @@ async function planSlots(
         `"${upstream.name}" is built in. Bind a slot to an upstream you added; graphs are the package's own.`,
       );
       upstream = null;
+      bindingSource = PackageBindingSource.None;
     }
     const schema = upstream?.schema?.schema ?? null;
     const missing = schema === null ? [] : missingCoordinates(schema, slot.requires ?? []);
@@ -475,13 +502,14 @@ async function planSlots(
     if (upstream !== null && schema === null) {
       warnings.push(`"${upstream.name}" has no cached schema, so its requirements and documents can't be checked.`);
     }
-    planned.push({ key, slot, upstream, missing, problems, warnings });
+    planned.push({ key, slot, upstream, bindingSource, missing, problems, warnings });
   }
   for (const key of unknownSlots) {
     planned.push({
       key,
       slot: {},
       upstream: null,
+      bindingSource: PackageBindingSource.None,
       missing: [],
       problems: ['The package has no such slot.'],
       warnings: [],
