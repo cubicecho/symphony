@@ -96,19 +96,23 @@ These are gaps in Symphony, found while writing this package. Each is pinned by
 
 1. **`$id` must be `ID!` or `String!`.** The routers type every id as their `UUID` scalar, and GraphQL won't pass an
    `ID!` variable where a `UUID` goes. So every member document declares `$id: UUID!`, and validation refuses all
-   twelve. The concept can't be saved, so the plan refuses the install.
-2. **A member's fetch must look the entity up by `$id` alone.** The gateway merges a member's `Workspace` with the
-   concept's through a root field that takes the id as its argument (`workspace(id: $id)`). The routers look one
-   up through a filter, `workspace(where: { id: { eq: $id } })`, so no member can be merged: wiring is refused for
-   all three.
-3. **The concept's mutations share the routers' names.** The concept serves `createWorkspace`, `updateWorkspace`
-   and `deleteWorkspace`, and so does every router, with other arguments and results. Wiring renames a member's
-   lookup query out of the way, but never its mutations, so the graph can't compose.
-4. **The three routers don't compose as one graph.** Their generated schemas share names that mean different things
-   (`Provider`, `deleteProvider`, `saveWorkspace`, and more). The unified API prefixes a clash between graphs, but
-   inside a graph a clash needs a wiring override, and a package can't carry one.
-5. **A concept has no list query.** It serves one entity by id, so the module lists the ids each service has (from
+   twelve. The concept can't be saved, so the plan refuses the install. The concept's API also types its
+   `Workspace.id` as `ID!`, where the routers have `UUID!`, and that is the one thing left stopping the graph from
+   composing with the concept in it.
+2. **A concept has no list query.** It serves one entity by id, so the module lists the ids each service has (from
    its slot) and reads each through the concept for its fields and presence.
+
+Fixed since the package was written:
+
+- **A member's lookup may bind `$id` inside a filter.** The routers look a workspace up through
+  `workspace(where: { id: { eq: $id } })`. Wiring now merges through it, with the merge key's `keyArg` the path to
+  the id, `where.id.eq`.
+- **The three routers compose as one graph.** Their generated schemas share names that mean different things
+  (`Provider`, `deleteProvider`, `saveWorkspace`, and more), and the concept's API shares theirs (`createWorkspace`).
+  A graph now prefixes a clash with the router's name, as the unified API does between graphs: the concept keeps
+  its names, then the oldest router, and a newer one's become `llmRouterDeleteProvider`, `LlmRouterProvider`,
+  `agentRouterCreateWorkspace`. The `Workspace` the concept merges, and its lookups, keep theirs. The renames show
+  as generated wiring on the graph's wiring page and in `get_wiring`, and a wiring override can change them.
 
 The module itself compiles: its documents for each service against that service's schema, and its graph documents
 against the API the concept generates.
