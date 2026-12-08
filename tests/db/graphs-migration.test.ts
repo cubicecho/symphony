@@ -1,20 +1,16 @@
 // The migration that gave concepts a graph keeps what was stored: it all moves into one graph holding its upstreams.
-import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MIGRATIONS_FOLDER } from '../../server/db/client.ts';
+import { type EarlierMigrations, migrationsBefore } from '../db.ts';
 
-/** The committed migrations. */
-const MIGRATIONS = fileURLToPath(new URL('../../drizzle', import.meta.url));
-/** What the migration under test is called; everything before it is applied first, then rows, then the rest. */
-const MIGRATION_SUFFIX = '_graphs';
+/** The migration under test: everything before it is applied first, then rows, then the rest. */
+const MIGRATION = '20261201060223_graphs';
 
-let earlier = '';
+let earlier: EarlierMigrations;
 
 /**
  * Migrates up to the graphs migration, writes rows, then migrates the rest.
@@ -25,23 +21,16 @@ let earlier = '';
 async function migrateOver(write: (db: ReturnType<typeof drizzle>) => Promise<void>) {
   const client = new PGlite();
   const db = drizzle({ client });
-  await migrate(db, { migrationsFolder: earlier });
+  await migrate(db, { migrationsFolder: earlier.folder });
   await write(db);
-  await migrate(db, { migrationsFolder: MIGRATIONS });
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
   return { db, close: () => client.close() };
 }
 
 beforeAll(async () => {
-  earlier = await mkdtemp(path.join(tmpdir(), 'symphony-migrations-'));
-  const all = await readdir(MIGRATIONS);
-  const migration = all.find((name) => name.endsWith(MIGRATION_SUFFIX)) ?? '';
-  await Promise.all(
-    all
-      .filter((name) => name < migration)
-      .map((name) => cp(path.join(MIGRATIONS, name), path.join(earlier, name), { recursive: true })),
-  );
+  earlier = await migrationsBefore(MIGRATION);
 });
-afterAll(() => rm(earlier, { recursive: true, force: true }));
+afterAll(() => earlier.remove());
 
 describe('the graphs migration', () => {
   it('moves concepts, proposals and their sources’ overrides into one graph, and leaves the rest', async () => {
