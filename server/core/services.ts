@@ -830,7 +830,11 @@ export interface PackageService {
    *
    * @throws NOT_FOUND, and as `install`.
    */
-  update(input: { name: string; ref?: string | null; bindings?: Readonly<Record<string, string>> }): Promise<AppliedPackage>;
+  update(input: {
+    name: string;
+    ref?: string | null;
+    bindings?: Readonly<Record<string, string>>;
+  }): Promise<AppliedPackage>;
   /**
    * Removes a package and everything it made.
    *

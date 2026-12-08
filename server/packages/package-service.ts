@@ -64,7 +64,9 @@ export function guardPackageAdmin(): void {
  */
 function toRecord(row: InstalledPackage): PackageRecord {
   const parsed = manifestSchema.safeParse(row.manifest);
-  const manifest: Manifest = parsed.success ? parsed.data : { name: row.name, version: row.version, slots: {}, modules: [] };
+  const manifest: Manifest = parsed.success
+    ? parsed.data
+    : { name: row.name, version: row.version, slots: {}, modules: [] };
   return {
     id: row.id,
     name: row.name,

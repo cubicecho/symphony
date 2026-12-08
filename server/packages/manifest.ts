@@ -3,22 +3,18 @@
 // together, and reports every problem at once.
 import { posix } from 'node:path';
 import { z } from 'zod';
+import { MAX_UPSTREAM_NAME_CHARS, UPSTREAM_NAME_PATTERN } from '../core/consts.ts';
 import { badInputWith } from '../core/errors.ts';
+import { isSlug } from '../core/slug.ts';
 
 /** The manifest's file name, at the package's root. */
 export const MANIFEST_FILE = 'symphony-package.json';
 
 /** A package's name: it prefixes the slugs of everything it makes, so it is a slug itself. */
-const PACKAGE_NAME = /^[a-z][a-z0-9-]*$/;
+const PACKAGE_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 /** Longest package name, in characters, so `<package>-<key>` still fits a graph's name. */
 const MAX_PACKAGE_NAME_CHARS = 24;
-
-/** A graph, concept, module or page key: it ends up in a slug, and a graph key in `gql.from('<key>')`. */
-const ENTITY_KEY = /^[a-z0-9][a-z0-9-]*$/;
-
-/** A slot key is what a module calls its upstream in `gql.from('<key>')`, so it follows upstream names' rules. */
-const SLOT_KEY = /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/;
 
 /** A schema coordinate a slot's upstream must have: `Type.field`. */
 const COORDINATE = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
@@ -26,7 +22,8 @@ const COORDINATE = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
 /** An HTTP header's name. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
-const entityKey = z.string().regex(ENTITY_KEY, 'is lowercase letters, digits and dashes');
+/** A graph, concept, module or page key: it ends up in a slug, and a graph key in `gql.from('<key>')`. */
+const entityKey = z.string().refine(isSlug, 'is lowercase letters and digits joined by dashes');
 const filePath = z.string().min(1);
 
 const slotSchema = z.object({
@@ -87,11 +84,18 @@ const pageEntrySchema = z.object({
 export const manifestSchema = z.object({
   name: z
     .string()
-    .regex(PACKAGE_NAME, 'is lowercase letters, digits and dashes, starting with a letter')
+    .regex(PACKAGE_NAME, 'is lowercase letters and digits joined by dashes, starting with a letter')
     .max(MAX_PACKAGE_NAME_CHARS),
   version: z.string().min(1),
   description: z.string().optional(),
-  slots: z.record(z.string().regex(SLOT_KEY, 'is a slot key: letters, digits, spaces, dots, dashes'), slotSchema),
+  // A slot key is what a module calls its upstream in `gql.from('<key>')`, so it follows upstream names' rules.
+  slots: z.record(
+    z
+      .string()
+      .regex(UPSTREAM_NAME_PATTERN, 'is a slot key: letters, digits, spaces, dots, dashes')
+      .max(MAX_UPSTREAM_NAME_CHARS),
+    slotSchema,
+  ),
   graphs: z.array(graphSchema).optional(),
   concepts: z.array(conceptEntrySchema).optional(),
   modules: z.array(moduleEntrySchema),
@@ -179,7 +183,10 @@ function crossReferenceProblems(manifest: Manifest, files: PackageFiles): Manife
   }
   for (const key of graphKeys) {
     if (slotKeys.has(key)) {
-      problems.push({ path: 'graphs', message: `"${key}" is both a slot and a graph; modules could not tell them apart.` });
+      problems.push({
+        path: 'graphs',
+        message: `"${key}" is both a slot and a graph; modules could not tell them apart.`,
+      });
     }
   }
   const checkFile = (path: string, file: string): void => {
@@ -215,7 +222,10 @@ function crossReferenceProblems(manifest: Manifest, files: PackageFiles): Manife
   pages.forEach((page, pageIndex) => {
     page.items.forEach((item, itemIndex) => {
       if (moduleKeys.has(item.module) === false) {
-        problems.push({ path: `pages.${pageIndex}.items.${itemIndex}.module`, message: `There is no module "${item.module}".` });
+        problems.push({
+          path: `pages.${pageIndex}.items.${itemIndex}.module`,
+          message: `There is no module "${item.module}".`,
+        });
       }
     });
   });
@@ -230,7 +240,10 @@ function crossReferenceProblems(manifest: Manifest, files: PackageFiles): Manife
  */
 export function memberUpstreams(definition: unknown): string[] {
   const hasMembers =
-    typeof definition === 'object' && definition !== null && 'members' in definition && Array.isArray(definition.members);
+    typeof definition === 'object' &&
+    definition !== null &&
+    'members' in definition &&
+    Array.isArray(definition.members);
   if (hasMembers === false) {
     return [];
   }

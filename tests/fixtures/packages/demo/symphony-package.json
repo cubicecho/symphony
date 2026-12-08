@@ -32,10 +32,7 @@
     {
       "key": "main",
       "title": "Demo",
-      "items": [
-        { "module": "orders", "columnSpan": 2 },
-        { "module": "team-card", "fullWidth": true }
-      ]
+      "items": [{ "module": "orders", "columnSpan": 2 }, { "module": "team-card", "fullWidth": true }]
     }
   ]
 }

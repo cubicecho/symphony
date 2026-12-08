@@ -7,8 +7,8 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import { badInput } from '@cubicecho/server-kit/graphql';
-import { upstreamFailed } from '../core/errors.ts';
 import { PACKAGE_DEFAULTS, type PackageSettings } from '../core/defaults.ts';
+import { upstreamFailed } from '../core/errors.ts';
 import type { PackageFiles } from './manifest.ts';
 import { readTar } from './tar.ts';
 
@@ -120,7 +120,10 @@ function textOf(data: Buffer): string | null {
  * @param settings - The limits.
  * @returns Its `add`, and the files added so far.
  */
-function fileCollector(settings: PackageSettings): { add: (path: string, data: Buffer) => void; files: Map<string, string> } {
+function fileCollector(settings: PackageSettings): {
+  add: (path: string, data: Buffer) => void;
+  files: Map<string, string>;
+} {
   const files = new Map<string, string>();
   let bytes = 0;
   const add = (path: string, data: Buffer): void => {
@@ -202,7 +205,10 @@ async function readLimited(response: Response, maxBytes: number): Promise<Buffer
  * @param [overrides] - Limits to replace.
  * @returns The fetcher.
  */
-export function createPackageFetcher(deps: PackageFetcherDeps, overrides: Partial<PackageSettings> = {}): PackageFetcher {
+export function createPackageFetcher(
+  deps: PackageFetcherDeps,
+  overrides: Partial<PackageSettings> = {},
+): PackageFetcher {
   const settings = { ...PACKAGE_DEFAULTS, ...overrides };
   const send = deps.fetch ?? fetch;
   const token = deps.githubToken ?? '';

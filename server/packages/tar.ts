@@ -4,20 +4,26 @@
 /** Every header and data block is this long. */
 const BLOCK_BYTES = 512;
 
-/** Where each header field sits: [start, end). */
+/** Where each header field sits: from `start` up to, not including, `end`. */
 const FIELD = {
-  name: [0, 100],
-  mode: [100, 108],
-  uid: [108, 116],
-  gid: [116, 124],
-  size: [124, 136],
-  mtime: [136, 148],
-  checksum: [148, 156],
-  type: [156, 157],
-  magic: [257, 263],
-  version: [263, 265],
-  prefix: [345, 500],
+  name: { start: 0, end: 100 },
+  mode: { start: 100, end: 108 },
+  uid: { start: 108, end: 116 },
+  gid: { start: 116, end: 124 },
+  size: { start: 124, end: 136 },
+  mtime: { start: 136, end: 148 },
+  checksum: { start: 148, end: 156 },
+  type: { start: 156, end: 157 },
+  magic: { start: 257, end: 263 },
+  version: { start: 263, end: 265 },
+  prefix: { start: 345, end: 500 },
 } as const;
+
+/** One header field's place. */
+interface Field {
+  start: number;
+  end: number;
+}
 
 /** The entry types a header's type flag names. */
 const TarType = {
@@ -35,6 +41,12 @@ const TarType = {
 
 /** Octal numbers in headers. */
 const OCTAL = 8;
+
+/** The byte between a pax record's length and its key. */
+const SPACE = 0x20;
+
+/** The mode every written file gets: read-write for its owner, readable by everyone. */
+const FILE_MODE = 0o644;
 
 /** One file read from an archive. */
 export interface TarFile {
@@ -55,8 +67,8 @@ export interface TarEntry {
  * @param field - The field's [start, end).
  * @returns Its text, up to the first NUL.
  */
-function textField(header: Buffer, field: readonly [number, number]): string {
-  const raw = header.subarray(field[0], field[1]);
+function textField(header: Buffer, field: Field): string {
+  const raw = header.subarray(field.start, field.end);
   const end = raw.indexOf(0);
   return raw.subarray(0, end === -1 ? raw.length : end).toString('utf-8');
 }
@@ -69,7 +81,7 @@ function textField(header: Buffer, field: readonly [number, number]): string {
  * @returns The number.
  * @throws When it is not octal (base-256 sizes, for entries over 8 GB, are not read).
  */
-function octalField(header: Buffer, field: readonly [number, number]): number {
+function octalField(header: Buffer, field: Field): number {
   const text = textField(header, field).trim();
   if (/^[0-7]*$/.test(text) === false) {
     throw new Error('The archive has a header this reader does not understand.');
@@ -87,7 +99,7 @@ function paxPath(data: Buffer): string | null {
   let offset = 0;
   let path: string | null = null;
   while (offset < data.length) {
-    const space = data.indexOf(0x20, offset);
+    const space = data.indexOf(SPACE, offset);
     const length = Number.parseInt(data.subarray(offset, space).toString('utf-8'), 10);
     if (space === -1 || Number.isInteger(length) === false || length <= 0) {
       break;
@@ -159,9 +171,9 @@ export function readTar(archive: Buffer): TarFile[] {
  * @param field - The field's [start, end).
  * @param value - The number.
  */
-function writeOctal(header: Buffer, field: readonly [number, number], value: number): void {
-  const width = field[1] - field[0] - 1;
-  header.write(`${value.toString(OCTAL).padStart(width, '0')}\0`, field[0], 'ascii');
+function writeOctal(header: Buffer, field: Field, value: number): void {
+  const width = field.end - field.start - 1;
+  header.write(`${value.toString(OCTAL).padStart(width, '0')}\0`, field.start, 'ascii');
 }
 
 /**
@@ -172,8 +184,8 @@ function writeOctal(header: Buffer, field: readonly [number, number], value: num
  * @throws When the path can't be split to fit.
  */
 function splitPath(path: string): { name: string; prefix: string } {
-  const nameMax = FIELD.name[1] - FIELD.name[0];
-  const prefixMax = FIELD.prefix[1] - FIELD.prefix[0];
+  const nameMax = FIELD.name.end - FIELD.name.start;
+  const prefixMax = FIELD.prefix.end - FIELD.prefix.start;
   if (Buffer.byteLength(path) <= nameMax) {
     return { name: path, prefix: '' };
   }
@@ -198,21 +210,21 @@ function splitPath(path: string): { name: string; prefix: string } {
 function fileHeader(path: string, size: number): Buffer {
   const header = Buffer.alloc(BLOCK_BYTES);
   const { name, prefix } = splitPath(path);
-  header.write(name, FIELD.name[0], 'utf-8');
-  header.write(prefix, FIELD.prefix[0], 'utf-8');
-  writeOctal(header, FIELD.mode, 0o644);
+  header.write(name, FIELD.name.start, 'utf-8');
+  header.write(prefix, FIELD.prefix.start, 'utf-8');
+  writeOctal(header, FIELD.mode, FILE_MODE);
   writeOctal(header, FIELD.uid, 0);
   writeOctal(header, FIELD.gid, 0);
   writeOctal(header, FIELD.size, size);
   writeOctal(header, FIELD.mtime, 0);
-  header.write(TarType.File, FIELD.type[0], 'ascii');
-  header.write('ustar\0', FIELD.magic[0], 'ascii');
-  header.write('00', FIELD.version[0], 'ascii');
+  header.write(TarType.File, FIELD.type.start, 'ascii');
+  header.write('ustar\0', FIELD.magic.start, 'ascii');
+  header.write('00', FIELD.version.start, 'ascii');
   // The checksum is summed with its own field read as spaces.
-  header.fill(' ', FIELD.checksum[0], FIELD.checksum[1]);
+  header.fill(' ', FIELD.checksum.start, FIELD.checksum.end);
   const sum = header.reduce((total, byte) => total + byte, 0);
   const checksumDigits = 6;
-  header.write(`${sum.toString(OCTAL).padStart(checksumDigits, '0')}\0 `, FIELD.checksum[0], 'ascii');
+  header.write(`${sum.toString(OCTAL).padStart(checksumDigits, '0')}\0 `, FIELD.checksum.start, 'ascii');
   return header;
 }
 

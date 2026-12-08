@@ -1,9 +1,10 @@
 // Writes a plan in one transaction: the package's row (so everything it makes can point at it), its removals, then
-// graphs → concepts → modules → pages. The rows are written here directly, matched by package and key, rather than
-// through the graph, concept, module and page services, which match by id or name; the events those services send
-// are returned for the caller to send once the transaction has committed.
+// graphs → concepts → modules → pages. The rows are written here directly, matched by package and key: the graph,
+// module and page services' saves (by name or slug) each write through the database on their own, so they can't
+// join this transaction, and they don't set the package columns. The events those services send are returned for
+// the caller to send once the transaction has committed.
 //
-// TODO(packages): once module, graph and page upserts by slug/name land in their services, write through them.
+// TODO(packages): write through the services once their saves take a transaction and the package columns.
 import { eq, inArray } from 'drizzle-orm';
 import { GraphChange, type GraphEvent, ModuleStatus, type SourcesChange } from '../core/services.ts';
 import type { Database } from '../db/client.ts';
@@ -81,7 +82,9 @@ async function remove(
  */
 export async function applyPlan(db: Database, plan: PackagePlan, owned: OwnedRows): Promise<AppliedChanges> {
   const { manifest } = plan;
-  const bindings = Object.fromEntries(plan.slots.flatMap((slot) => (slot.upstream === null ? [] : [[slot.key, slot.upstream.id]])));
+  const bindings = Object.fromEntries(
+    plan.slots.flatMap((slot) => (slot.upstream === null ? [] : [[slot.key, slot.upstream.id]])),
+  );
   return db.transaction(async (tx) => {
     const values = {
       name: manifest.name,

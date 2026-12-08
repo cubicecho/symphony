@@ -228,7 +228,10 @@ export async function readOwned(db: Database, packageId: string | null): Promise
   return {
     graphs: graphRows.map((row) => ({
       ...row,
-      upstreamIds: members.filter((member) => member.graphId === row.id).map((member) => member.upstreamId).sort(),
+      upstreamIds: members
+        .filter((member) => member.graphId === row.id)
+        .map((member) => member.upstreamId)
+        .sort(),
     })),
     concepts: conceptRows,
     modules: moduleRows.map((row) => ({
@@ -258,7 +261,13 @@ export function removalsOf(owned: OwnedRows, manifest: Manifest | null): Planned
   return [
     ...owned.pages
       .filter((row) => isGone(keptPages, row.packageKey))
-      .map((row) => ({ kind: PackageEntityKind.Page, key: row.packageKey ?? '', name: row.title, id: row.slug, locallyModified: false })),
+      .map((row) => ({
+        kind: PackageEntityKind.Page,
+        key: row.packageKey ?? '',
+        name: row.title,
+        id: row.slug,
+        locallyModified: false,
+      })),
     ...owned.modules
       .filter((row) => isGone(keptModules, row.packageKey))
       .map((row) => ({
@@ -270,10 +279,22 @@ export function removalsOf(owned: OwnedRows, manifest: Manifest | null): Planned
       })),
     ...owned.concepts
       .filter((row) => isGone(keptConcepts, row.packageKey))
-      .map((row) => ({ kind: PackageEntityKind.Concept, key: row.packageKey ?? '', name: row.name, id: row.id, locallyModified: false })),
+      .map((row) => ({
+        kind: PackageEntityKind.Concept,
+        key: row.packageKey ?? '',
+        name: row.name,
+        id: row.id,
+        locallyModified: false,
+      })),
     ...owned.graphs
       .filter((row) => isGone(keptGraphs, row.packageKey))
-      .map((row) => ({ kind: PackageEntityKind.Graph, key: row.packageKey ?? '', name: row.name, id: row.id, locallyModified: false })),
+      .map((row) => ({
+        kind: PackageEntityKind.Graph,
+        key: row.packageKey ?? '',
+        name: row.name,
+        id: row.id,
+        locallyModified: false,
+      })),
   ];
 }
 
@@ -313,7 +334,10 @@ function missingCoordinates(schema: GraphQLSchema, coordinates: readonly string[
  */
 export function bindMembers(definition: unknown, names: ReadonlyMap<string, string>): unknown {
   const hasMembers =
-    typeof definition === 'object' && definition !== null && 'members' in definition && Array.isArray(definition.members);
+    typeof definition === 'object' &&
+    definition !== null &&
+    'members' in definition &&
+    Array.isArray(definition.members);
   if (hasMembers === false) {
     return definition;
   }
@@ -338,7 +362,9 @@ function sortedKeys(value: unknown): unknown {
   }
   if (typeof value === 'object' && value !== null) {
     const entries = Object.entries(value).filter(([, member]) => member !== undefined);
-    return Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)).map(([key, member]) => [key, sortedKeys(member)]));
+    return Object.fromEntries(
+      entries.sort(([a], [b]) => a.localeCompare(b)).map(([key, member]) => [key, sortedKeys(member)]),
+    );
   }
   return value;
 }
@@ -372,7 +398,9 @@ export async function planPackage(deps: PlannerDeps, input: PlanInput): Promise<
   for (const slot of slots) {
     problems.push(...slot.problems.map((problem) => `Slot "${slot.key}": ${problem}`));
   }
-  const boundUpstream = new Map(slots.flatMap((slot) => (slot.upstream === null ? [] : [[slot.key, slot.upstream] as const])));
+  const boundUpstream = new Map(
+    slots.flatMap((slot) => (slot.upstream === null ? [] : [[slot.key, slot.upstream] as const])),
+  );
 
   const plannedGraphs = await planGraphs(deps, manifest, owned, boundUpstream, problems);
   const plannedConcepts = planConcepts(input.contents, owned, plannedGraphs, boundUpstream, problems);
@@ -434,7 +462,9 @@ async function planSlots(
           : `There is no upstream "${given}".`,
       );
     } else if (upstream.builtIn === true) {
-      problems.push(`"${upstream.name}" is built in. Bind a slot to an upstream you added; graphs are the package's own.`);
+      problems.push(
+        `"${upstream.name}" is built in. Bind a slot to an upstream you added; graphs are the package's own.`,
+      );
       upstream = null;
     }
     const schema = upstream?.schema?.schema ?? null;
@@ -478,7 +508,9 @@ async function planGraphs(
   problems: string[],
 ): Promise<PlannedGraph[]> {
   const others = await deps.db.select({ id: graphs.id, name: graphs.name }).from(graphs);
-  const upstreamNames = new Set((await deps.db.select({ name: upstreamRows.name }).from(upstreamRows)).map((row) => row.name));
+  const upstreamNames = new Set(
+    (await deps.db.select({ name: upstreamRows.name }).from(upstreamRows)).map((row) => row.name),
+  );
   return (manifest.graphs ?? []).map((graph) => {
     const name = graph.name ?? packageSlug(manifest.name, graph.key);
     const existing = owned.graphs.find((row) => row.packageKey === graph.key);
@@ -534,7 +566,10 @@ function planConcepts(
     const existing = owned.concepts.find((row) => row.packageKey === entry.key);
     const graphId = plannedGraphs.find((graph) => graph.key === entry.graph)?.existingId ?? null;
     const isSame =
-      existing !== undefined && existing.graphId === graphId && existing.name === name && isSameJson(existing.definition, definition);
+      existing !== undefined &&
+      existing.graphId === graphId &&
+      existing.name === name &&
+      isSameJson(existing.definition, definition);
     return {
       key: entry.key,
       name,
@@ -595,14 +630,14 @@ async function planModules(
       if (graph === undefined) {
         const upstream = bound.get(alias) ?? null;
         upstreams.push({ alias, upstreamId: upstream?.id ?? null, graphKey: null });
-        compileUpstreams.push({ name: alias, schema: upstream?.schema?.schema ?? null });
+        compileUpstreams.push({ alias, schema: upstream?.schema?.schema ?? null });
         continue;
       }
       // A graph that is new or changing serves a new schema once it composes; its modules are checked again then.
       const isServing = graph.existingId !== null && graph.action === PackageAction.Unchanged;
       const served = isServing ? await deps.upstreams.find(graph.existingId ?? '') : null;
       upstreams.push({ alias, upstreamId: graph.existingId, graphKey: graph.key });
-      compileUpstreams.push({ name: alias, schema: served?.schema?.schema ?? null });
+      compileUpstreams.push({ alias, schema: served?.schema?.schema ?? null });
     }
     const compile = await compileModule({ source, fileName: slug, upstreams: compileUpstreams, allowedImports });
     const description = entry.description?.trim() ?? '';
@@ -673,7 +708,11 @@ async function planPages(
       existing !== undefined &&
       existing.title === page.title &&
       isSameJson(
-        existing.items.map((item) => ({ moduleKey: moduleKeyOf(item.moduleId), columnSpan: item.columnSpan, fullWidth: item.fullWidth })),
+        existing.items.map((item) => ({
+          moduleKey: moduleKeyOf(item.moduleId),
+          columnSpan: item.columnSpan,
+          fullWidth: item.fullWidth,
+        })),
         pageItems,
       );
     return {
@@ -695,7 +734,11 @@ async function planPages(
  * @param removals - What would be removed.
  * @param problems - Where blocking problems go.
  */
-export async function checkRemovedGraphs(db: Database, removals: readonly PlannedRemoval[], problems: string[]): Promise<void> {
+export async function checkRemovedGraphs(
+  db: Database,
+  removals: readonly PlannedRemoval[],
+  problems: string[],
+): Promise<void> {
   const removedModules = new Set(removals.filter((one) => one.kind === PackageEntityKind.Module).map((one) => one.id));
   for (const removal of removals.filter((one) => one.kind === PackageEntityKind.Graph)) {
     const readers = await db

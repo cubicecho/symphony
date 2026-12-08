@@ -178,7 +178,8 @@ export function createApp({ db, mcpKey, dist, subscriptions, ...deps }: AppDeps)
         db,
         upstreams,
         fetcher:
-          deps.packageFetcher ?? createPackageFetcher({ githubToken: githubToken(), allowLocal: isProduction() === false }),
+          deps.packageFetcher ??
+          createPackageFetcher({ githubToken: githubToken(), allowLocal: isProduction() === false }),
         graphEvents,
         changes,
       }),

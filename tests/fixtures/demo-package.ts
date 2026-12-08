@@ -21,4 +21,3 @@ export async function demoFiles(): Promise<Map<string, string>> {
   }
   return files;
 }
-

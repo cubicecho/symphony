@@ -177,7 +177,10 @@ describe('installing', () => {
     });
     const [card] = await db.select().from(modules).where(eq(modules.slug, 'demo-team-card'));
     expect(card?.status).toBe('READY');
-    const aliases = await db.select().from(moduleUpstreams).where(eq(moduleUpstreams.moduleId, card?.id ?? ''));
+    const aliases = await db
+      .select()
+      .from(moduleUpstreams)
+      .where(eq(moduleUpstreams.moduleId, card?.id ?? ''));
     expect(aliases.map((row) => row.alias).sort()).toEqual(['billing', 'directory']);
     const page = await db.select().from(items).where(eq(items.pageSlug, 'demo-main'));
     expect(page.map((item) => [item.columnSpan, item.fullWidth])).toEqual([
@@ -244,7 +247,9 @@ describe('exporting', () => {
     const exported = await service.export({ name: 'copy', pages: ['demo-main'], concepts: [concept?.id ?? ''] });
     expect(Object.keys(exported.manifest.slots).sort()).toEqual(['billing', 'directory', 'shop']);
     expect(exported.manifest.slots.directory?.suggest?.name).toBe('dir-api');
-    expect(exported.manifest.graphs).toEqual([{ key: 'teams', slots: expect.arrayContaining(['billing', 'directory']) }]);
+    expect(exported.manifest.graphs).toEqual([
+      { key: 'teams', slots: expect.arrayContaining(['billing', 'directory']) },
+    ]);
     expect(exported.files.map((file) => file.path).sort()).toEqual([
       'concepts/team.json',
       'modules/orders.tsx',
@@ -256,7 +261,11 @@ describe('exporting', () => {
     const b = await openInstance();
     try {
       const fromExport: PackageFetcher = {
-        fetch: async () => ({ files: new Map(exported.files.map((file) => [file.path, file.content])), ref: null, commit: null }),
+        fetch: async () => ({
+          files: new Map(exported.files.map((file) => [file.path, file.content])),
+          ref: null,
+          commit: null,
+        }),
       };
       const { plan } = await b.service(fromExport).install({ source: 'file:/exported', bindings: BINDINGS });
       expect(plan.problems).toEqual([]);
@@ -264,7 +273,9 @@ describe('exporting', () => {
       expect(page?.title).toBe('Demo');
       const placed = await b.opened.db.select().from(items).where(eq(items.pageSlug, 'copy-main'));
       const names = await Promise.all(
-        placed.map(async (item) => (await b.opened.db.select().from(modules).where(eq(modules.id, item.moduleId)))[0]?.name),
+        placed.map(
+          async (item) => (await b.opened.db.select().from(modules).where(eq(modules.id, item.moduleId)))[0]?.name,
+        ),
       );
       expect(names).toEqual(['Recent orders', 'Team card']);
       expect((await b.opened.db.select().from(modules)).every((row) => row.status === 'READY')).toBe(true);

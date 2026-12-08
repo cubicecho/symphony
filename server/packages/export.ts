@@ -72,7 +72,9 @@ class KeyBook {
     }
     const holder = this.byKey.get(key);
     if (holder !== undefined && holder !== id) {
-      throw badInput(`Two different upstreams are both called "${key}" by the modules exported. Export them separately.`);
+      throw badInput(
+        `Two different upstreams are both called "${key}" by the modules exported. Export them separately.`,
+      );
     }
     this.byId.set(id, key);
     this.byKey.set(key, id);
@@ -117,7 +119,10 @@ function slotOf(upstream: UpstreamRow): ManifestSlot {
  */
 function membersToSlots(definition: unknown, keys: ReadonlyMap<string, string>): unknown {
   const hasMembers =
-    typeof definition === 'object' && definition !== null && 'members' in definition && Array.isArray(definition.members);
+    typeof definition === 'object' &&
+    definition !== null &&
+    'members' in definition &&
+    Array.isArray(definition.members);
   if (hasMembers === false) {
     return definition;
   }
@@ -139,7 +144,13 @@ function membersToSlots(definition: unknown, keys: ReadonlyMap<string, string>):
  * unified API, or a result that would not install.
  */
 export async function exportPackage(db: Database, input: ExportInput): Promise<ExportedPackage> {
-  const pageRows = (input.pages ?? []).length === 0 ? [] : await db.select().from(pages).where(inArray(pages.slug, [...(input.pages ?? [])]));
+  const pageRows =
+    (input.pages ?? []).length === 0
+      ? []
+      : await db
+          .select()
+          .from(pages)
+          .where(inArray(pages.slug, [...(input.pages ?? [])]));
   const missingPage = (input.pages ?? []).find((slug) => pageRows.some((row) => row.slug === slug) === false);
   if (missingPage !== undefined) {
     throw notFound(`There is no page "${missingPage}".`);
@@ -150,11 +161,18 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
       : await db
           .select()
           .from(items)
-          .where(inArray(items.pageSlug, pageRows.map((row) => row.slug)))
+          .where(
+            inArray(
+              items.pageSlug,
+              pageRows.map((row) => row.slug),
+            ),
+          )
           .orderBy(asc(items.position));
 
   const moduleRefs = [...(input.modules ?? [])];
-  const moduleIds = [...new Set([...moduleRefs.filter((ref) => UUID_PATTERN.test(ref)), ...placed.map((item) => item.moduleId)])];
+  const moduleIds = [
+    ...new Set([...moduleRefs.filter((ref) => UUID_PATTERN.test(ref)), ...placed.map((item) => item.moduleId)]),
+  ];
   const moduleSlugs = moduleRefs.filter((ref) => UUID_PATTERN.test(ref) === false);
   const moduleRows =
     moduleIds.length + moduleSlugs.length === 0
@@ -169,7 +187,9 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
             ),
           )
           .orderBy(asc(modules.slug));
-  const missingModule = moduleRefs.find((ref) => moduleRows.some((row) => row.id === ref || row.slug === ref) === false);
+  const missingModule = moduleRefs.find(
+    (ref) => moduleRows.some((row) => row.id === ref || row.slug === ref) === false,
+  );
   if (missingModule !== undefined) {
     throw notFound(`There is no module "${missingModule}".`);
   }
@@ -192,7 +212,12 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
       : await db
           .select()
           .from(moduleUpstreams)
-          .where(inArray(moduleUpstreams.moduleId, moduleRows.map((row) => row.id)))
+          .where(
+            inArray(
+              moduleUpstreams.moduleId,
+              moduleRows.map((row) => row.id),
+            ),
+          )
           .orderBy(asc(moduleUpstreams.position));
   const [allUpstreams, allGraphs, allMembers] = await Promise.all([
     db.select().from(upstreams),
@@ -219,7 +244,9 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
         } else if (upstream !== undefined) {
           usedUpstreams.set(upstream.id, upstream);
         } else {
-          throw badInput(`The module "${module.name}" reads the unified API or an upstream that is gone, which a package can't bind.`);
+          throw badInput(
+            `The module "${module.name}" reads the unified API or an upstream that is gone, which a package can't bind.`,
+          );
         }
         return keys.claim(listing.upstreamId, listing.alias);
       }),
@@ -293,6 +320,8 @@ export async function exportPackage(db: Database, input: ExportInput): Promise<E
   files.unshift({ path: MANIFEST_FILE, content: `${JSON.stringify(manifest, null, JSON_INDENT)}\n` });
   // What is handed out must install: read it back as an install would.
   readPackage(new Map(files.map((file) => [file.path, file.content])));
-  const archive = gzipSync(writeTar(files.map((file) => ({ path: `${manifest.name}/${file.path}`, content: file.content }))));
+  const archive = gzipSync(
+    writeTar(files.map((file) => ({ path: `${manifest.name}/${file.path}`, content: file.content }))),
+  );
   return { manifest, files, archive };
 }
