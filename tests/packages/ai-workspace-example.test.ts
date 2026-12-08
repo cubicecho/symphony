@@ -1,7 +1,8 @@
 // The ai-workspace example package planned against agent-router, llm-router and mcp-router as their committed
 // schemas describe them (tests/fixtures/ai-router). The slots bind and their requirements hold, the Workspace concept
-// validates, the module compiles against the API the concept generates, and the routers and the concept compose as
-// one graph, so the package installs and serves a Workspace across the three.
+// validates, the module compiles against the API the concept generates and against agent-router's, llm-router's and
+// mcp-router's own APIs (its pickers and keys), and the routers and the concept compose as one graph, so the package installs and serves a
+// Workspace across the three.
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -160,7 +161,7 @@ describe('planning the ai-workspace example', () => {
     expect(slots).toEqual(ROUTERS.map((router) => [router.slot, router.name, PackageBindingSource.Suggested, []]));
   });
 
-  it('makes the graph, the concept, the module and the page', () => {
+  it('makes the graph, the concept, the modules and the page', () => {
     const made = [...plan.graphs, ...plan.concepts, ...plan.modules, ...plan.pages].map((one) => [
       one.name,
       one.action,
@@ -168,18 +169,37 @@ describe('planning the ai-workspace example', () => {
     expect(made).toEqual([
       ['ai-workspace-ai', PackageAction.Create],
       ['Workspace', PackageAction.Create],
-      ['AI workspaces', PackageAction.Create],
+      ['Workspaces', PackageAction.Create],
+      ['Models', PackageAction.Create],
+      ['Tools', PackageAction.Create],
+      ['Agents', PackageAction.Create],
       ['AI workspaces', PackageAction.Create],
     ]);
   });
 
-  it('compiles the module, whose documents all go to the graph and are parsed until it composes', () => {
-    const [module] = plan.modules;
-    expect(module?.compile.errors).toEqual([]);
-    expect(module?.upstreams.map((upstream) => [upstream.alias, upstream.graphKey])).toEqual([['ai', 'ai']]);
+  it('shows the four modules as tabs, Workspaces first', () => {
+    const [page] = plan.pages;
+    expect(page?.layout).toBe('tabs');
   });
 
-  it("compiles the module's documents against the API the concept generates, its list query included", async () => {
+  it('compiles the setup modules against their own router', () => {
+    const setup = plan.modules
+      .slice(1)
+      .map((one) => [one.name, one.upstreams.map((upstream) => upstream.alias), one.compile.errors]);
+    expect(setup).toEqual([
+      ['Models', ['llm'], []],
+      ['Tools', ['mcp'], []],
+      ['Agents', ['agents'], []],
+    ]);
+  });
+
+  it('compiles the module against the graph, its default, and the llm, mcp and agents slots', () => {
+    const [module] = plan.modules;
+    expect(module?.compile.errors).toEqual([]);
+    expect(module?.upstreams.map((upstream) => upstream.alias)).toEqual(['ai', 'llm', 'mcp', 'agents']);
+  });
+
+  it("compiles the module's documents against the API the concept generates and each picker's router", async () => {
     const [concept, module] = [plan.concepts[0], plan.modules[0]];
     // Generating reads the documents without validating them, so it names what the concept would serve.
     const conceptApi = buildSchema(generateConceptSdl([conceptSchema.parse(concept?.definition)], routerSchemas()));
@@ -187,7 +207,12 @@ describe('planning the ai-workspace example', () => {
     const result = await compileModule({
       source: module?.source ?? '',
       fileName: 'workspaces',
-      upstreams: [{ alias: 'ai', schema: conceptApi }],
+      upstreams: [
+        { alias: 'ai', schema: conceptApi },
+        { alias: 'llm', schema: buildSchema(sdls.get('llm-router') ?? '') },
+        { alias: 'mcp', schema: buildSchema(sdls.get('mcp-router') ?? '') },
+        { alias: 'agents', schema: buildSchema(sdls.get('agent-router') ?? '') },
+      ],
       allowedImports: await loadAllowedImports(),
     });
     expect(result.errors).toEqual([]);

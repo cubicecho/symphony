@@ -4,7 +4,7 @@
   "description": "One Workspace across agent-router, llm-router and mcp-router, stored in each under one shared UUID.",
   "slots": {
     "agents": {
-      "description": "agent-router: workspaces, with their run limit.",
+      "description": "agent-router: workspaces, with their run limit, the agents each may run, its keys and its MCP link; the providers that link a workspace's models; and the agents themselves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -12,7 +12,33 @@
         "Mutation.updateWorkspace",
         "Mutation.deleteWorkspace",
         "CreateWorkspaceInput.id",
-        "Workspace.maxConcurrentRuns"
+        "Workspace.maxConcurrentRuns",
+        "Workspace.agents",
+        "Workspace.keys",
+        "Workspace.mcp",
+        "WorkspaceMcp.url",
+        "WorkspaceMcp.keySet",
+        "WorkspaceMcp.servers",
+        "Mutation.setWorkspaceMcp",
+        "Query.agents",
+        "Query.publicUrl",
+        "Query.providers",
+        "Query.offeredModels",
+        "Mutation.createWorkspaceAgent",
+        "Mutation.deleteWorkspaceAgent",
+        "Mutation.createWorkspaceKey",
+        "Mutation.revokeWorkspaceKey",
+        "Mutation.setProvider",
+        "Mutation.createAgent",
+        "Mutation.saveAgent",
+        "Mutation.deleteAgent",
+        "WorkspaceKey.start",
+        "CreatedWorkspaceKey.secret",
+        "Provider.baseUrl",
+        "Agent.liveRevision",
+        "AgentRevision.document",
+        "AgentRevision.warnings",
+        "OfferedModel.available"
       ],
       "suggest": {
         "name": "agent-router",
@@ -22,7 +48,7 @@
       }
     },
     "llm": {
-      "description": "llm-router: workspaces, each enabled or not for model calls.",
+      "description": "llm-router: workspaces, each enabled or not for model calls, with the pools and providers each serves; and the providers and pools themselves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -30,12 +56,37 @@
         "Mutation.updateWorkspace",
         "Mutation.deleteWorkspace",
         "CreateWorkspaceInput.id",
-        "Workspace.enabled"
+        "Workspace.enabled",
+        "Workspace.pools",
+        "Workspace.members",
+        "Query.pools",
+        "Query.providers",
+        "Mutation.setWorkspacePools",
+        "Mutation.setWorkspaceMembers",
+        "Query.providerModels",
+        "Mutation.saveProvider",
+        "Mutation.deleteProvider",
+        "Mutation.savePool",
+        "Mutation.deletePool",
+        "Provider.baseUrl",
+        "Provider.headers",
+        "Provider.apiKeySet",
+        "Pool.strategy",
+        "Pool.affinity",
+        "Pool.maxLoadFactor",
+        "Pool.targets",
+        "SaveProviderInput.headers",
+        "SaveTargetInput.provider"
       ],
-      "suggest": { "name": "llm-router", "url": "http://llm-router:3000/graphql", "kind": "graphql", "headers": [] }
+      "suggest": {
+        "name": "llm-router",
+        "url": "http://llm-router:3000/graphql",
+        "kind": "graphql",
+        "headers": []
+      }
     },
     "mcp": {
-      "description": "mcp-router: workspaces, each enabled or not for its MCP servers.",
+      "description": "mcp-router: workspaces, each enabled or not, with the MCP servers each exposes; and the servers themselves.",
       "requires": [
         "Query.workspace",
         "Query.workspaces",
@@ -43,7 +94,30 @@
         "Mutation.updateWorkspace",
         "Mutation.deleteWorkspace",
         "CreateWorkspaceInput.id",
-        "Workspace.enabled"
+        "Workspace.enabled",
+        "Workspace.members",
+        "Query.servers",
+        "Query.routerStatus",
+        "RouterStatus.mcpOpen",
+        "Mutation.saveWorkspace",
+        "SaveWorkspaceInput.id",
+        "Query.serverRuntimes",
+        "Mutation.installServer",
+        "Mutation.updateServer",
+        "Mutation.deleteServer",
+        "Mutation.restartServer",
+        "Mutation.checkServerOAuth",
+        "Mutation.signOutServerOAuth",
+        "Server.source",
+        "Server.transport",
+        "Server.env",
+        "Server.idleTimeoutMs",
+        "ServerRuntime.state",
+        "ServerRuntime.lastError",
+        "ServerRuntime.oauth",
+        "InstallServerInput.oauthClient",
+        "EditServerInput.transport",
+        "EditServerInput.oauthClient"
       ],
       "suggest": {
         "name": "mcp-router",
@@ -53,16 +127,72 @@
       }
     }
   },
-  "graphs": [{ "key": "ai", "slots": ["agents", "llm", "mcp"] }],
-  "concepts": [{ "key": "workspace", "graph": "ai", "file": "concepts/workspace.json" }],
+  "graphs": [
+    {
+      "key": "ai",
+      "slots": ["agents", "llm", "mcp"]
+    }
+  ],
+  "concepts": [
+    {
+      "key": "workspace",
+      "graph": "ai",
+      "file": "concepts/workspace.json"
+    }
+  ],
   "modules": [
     {
       "key": "workspaces",
       "file": "modules/workspaces.tsx",
-      "name": "AI workspaces",
-      "description": "Every workspace across the three services, where each exists, and a form to create, edit and delete them.",
-      "upstreams": ["ai"]
+      "name": "Workspaces",
+      "description": "Every workspace across the three services with its status, and a page per workspace whose General, Models, Tools and Agents & keys tabs choose its pools, providers, MCP servers, agents and agent-router keys.",
+      "upstreams": ["ai", "llm", "mcp", "agents"]
+    },
+    {
+      "key": "llm-providers",
+      "file": "modules/llm-providers.tsx",
+      "name": "Models",
+      "description": "llm-router's providers (base URL, API key, headers) and pools (strategy and targets): what a workspace's Models tab picks from.",
+      "upstreams": ["llm"]
+    },
+    {
+      "key": "mcp-servers",
+      "file": "modules/mcp-servers.tsx",
+      "name": "Tools",
+      "description": "mcp-router's servers: install from npm, PyPI, a program or an HTTP address; edit, restart, turn on or off, delete, and check sign-in.",
+      "upstreams": ["mcp"]
+    },
+    {
+      "key": "agent-setup",
+      "file": "modules/agent-setup.tsx",
+      "name": "Agents",
+      "description": "agent-router's agents (name, model, system prompt), each a model on /v1; saving one makes the shared llm-router provider when it is missing.",
+      "upstreams": ["agents"]
     }
   ],
-  "pages": [{ "key": "workspaces", "title": "AI workspaces", "items": [{ "module": "workspaces", "fullWidth": true }] }]
+  "pages": [
+    {
+      "key": "workspaces",
+      "title": "AI workspaces",
+      "items": [
+        {
+          "module": "workspaces",
+          "fullWidth": true
+        },
+        {
+          "module": "llm-providers",
+          "fullWidth": true
+        },
+        {
+          "module": "mcp-servers",
+          "fullWidth": true
+        },
+        {
+          "module": "agent-setup",
+          "fullWidth": true
+        }
+      ],
+      "layout": "tabs"
+    }
+  ]
 }
