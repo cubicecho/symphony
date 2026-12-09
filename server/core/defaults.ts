@@ -16,7 +16,7 @@ export const SERVER_DEFAULTS: Readonly<ServerSettings> = Object.freeze({
 
 /** How Symphony makes itself known to other machines (server/discovery/). */
 export interface DiscoverySettings {
-  /** Whether the host is announced on the LAN over mDNS (`_mcp._tcp`). `LAN_ADVERTISE` overrides it. */
+  /** Whether the host is announced on the LAN over mDNS (`_graphql._tcp` and `_mcp._tcp`). `LAN_ADVERTISE` overrides it. */
   lanAdvertise: boolean;
   /** Whether Symphony watches the LAN for GraphQL APIs (`_graphql._tcp`) to offer as upstreams. `LAN_DISCOVER` overrides it. */
   lanDiscover: boolean;
